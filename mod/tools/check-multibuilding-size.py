@@ -79,7 +79,7 @@ def stop(proc):
             con.command("stop")
     except Exception:
         proc.kill()
-    proc.wait(timeout=120)
+    rig.stopped(proc)
 
 
 def registry():

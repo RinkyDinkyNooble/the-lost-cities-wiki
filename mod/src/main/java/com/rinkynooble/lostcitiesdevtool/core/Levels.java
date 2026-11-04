@@ -33,6 +33,16 @@ public final class Levels {
     }
 
     /**
+     * Whether a test is written with exactly its own JSON type, which is all a strict
+     * optional field accepts: {@code "top": 1} is refused where 1.20.1 read it as true.
+     */
+    public static boolean exactType(JsonElement value, boolean number) {
+        return value != null && value.isJsonPrimitive()
+                && (number ? value.getAsJsonPrimitive().isNumber()
+                : value.getAsJsonPrimitive().isBoolean());
+    }
+
+    /**
      * Whether a part reference applies at this level of a building whose top level
      * is {@code top}. Tests chain with AND, never OR.
      *

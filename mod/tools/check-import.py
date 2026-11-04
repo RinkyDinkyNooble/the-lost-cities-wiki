@@ -193,10 +193,7 @@ try:
                           if False else "lcdev export roundtrip").rstrip())
         con.command("stop")
 finally:
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 180)
 
 out = os.path.join(EXPORTS, "roundtrip")
 if not os.path.isdir(out):

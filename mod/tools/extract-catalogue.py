@@ -2,8 +2,10 @@
 """Build the workshop catalogue: which rows of plots the target version needs.
 
     python mod/tools/extract-catalogue.py
+    python mod/tools/extract-catalogue.py VERSION KEYS OUT
 
-Writes `mod/src/main/resources/data/lostcitiesdevtool/catalogue.json`.
+Writes `mod/src/main/resources/data/lostcitiesdevtool/catalogue.json`, or OUT from
+the given Lost Cities version in the given keys file.
 
 The **keys** come from `docs/examples/mod-keys.json`, which is extracted from the
 jars and checked against the wiki's published tables, so the catalogue cannot claim
@@ -96,6 +98,9 @@ DEAD = {
 
 
 def main():
+    global VERSION, KEYS, OUT
+    if len(sys.argv) == 4:
+        VERSION, KEYS, OUT = sys.argv[1:4]
     codec = json.load(io.open(KEYS, encoding="utf-8"))["versions"][VERSION]["codec"]
     rows = []
 

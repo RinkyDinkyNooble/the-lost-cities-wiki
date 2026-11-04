@@ -49,10 +49,7 @@ BASE = -63
 
 
 def stop(proc):
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 180)
 
 
 def asset(*parts):

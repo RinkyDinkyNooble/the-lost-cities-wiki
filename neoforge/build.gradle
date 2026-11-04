@@ -1,0 +1,113 @@
+plugins {
+    id 'net.neoforged.moddev' version '2.0.148' apply false
+}
+
+// Every jar is built from the same sources:
+//   ../mod/src/main/java, core/ only   the logic with no game type, shared with Forge
+//   src/main/java                      everything written against NeoForge
+//   targets/<name>/src/main/java       a file here replaces the file of the same path above
+// A class Minecraft renamed is a line in target_renames rather than a second copy.
+subprojects {
+    apply plugin: 'java-library'
+    apply plugin: 'net.neoforged.moddev'
+
+    group = mod_group_id
+    version = "${minecraft_label}-${mod_version}"
+    base { archivesName = mod_id }
+
+    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+    neoForge {
+        version = project.neo_version
+    }
+
+    def overlay = file('src/main/java')
+    def renames = project.findProperty('target_renames')?.toString()?.split(',')
+            ?.findAll { it }?.collect { it.split('=') } ?: []
+
+    def prepareSources = tasks.register('prepareSources', Sync) {
+        inputs.property('renames', renames.collect { it.join('=') })
+        from(rootProject.file('src/main/java'))
+        from(rootProject.file('../mod/src/main/java')) {
+            include 'com/rinkynooble/lostcitiesdevtool/core/**'
+        }
+        if (overlay.exists()) {
+            exclude { details ->
+                details.file.isFile() && new File(overlay, details.relativePath.pathString).isFile()
+            }
+        }
+        into layout.buildDirectory.dir('shared-src')
+        filter { String line ->
+            renames.inject(line) { text, pair -> text.replaceAll("\\b${pair[0]}\\b", pair[1]) }
+        }
+    }
+    sourceSets.main.java.srcDirs = [prepareSources, overlay]
+    sourceSets.main.resources.srcDirs = [rootProject.file('src/main/resources'), 'src/main/resources']
+
+    dependencies {
+        // Compile against the real jar. It is not bundled: the mod is a hard dependency.
+        compileOnly files(rootProject.file("../testrig/downloads/${lostcities_compile_jar}"))
+    }
+
+    def tomlProps = [
+            mod_id                  : mod_id,
+            mod_name                : mod_name,
+            mod_license             : mod_license,
+            mod_version             : mod_version,
+            mod_authors             : mod_authors,
+            mod_description         : mod_description,
+            minecraft_version_range : minecraft_version_range,
+            neo_version_range       : neo_version_range,
+            lostcities_version_range: lostcities_version_range,
+    ]
+    def generateMetadata = tasks.register('generateMetadata', Sync) {
+        inputs.properties(tomlProps)
+        from(rootProject.file('src/main/templates'))
+        into layout.buildDirectory.dir('generated/metadata')
+        expand(tomlProps)
+    }
+    sourceSets.main.resources.srcDir(generateMetadata)
+    neoForge.ideSyncTask(generateMetadata)
+
+    processResources {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+
+    // Dev only and never in a jar: a client that drives the client-only features, for
+    // mod/tools/check-neoforge-client.py. A dedicated server never loads what they patch.
+    sourceSets {
+        verify {
+            java.srcDirs = [rootProject.file('src/verify/java'), 'src/verify/java']
+            resources.srcDirs = [rootProject.file('src/verify/resources')]
+            compileClasspath += sourceSets.main.output
+            runtimeClasspath += sourceSets.main.output
+        }
+    }
+    neoForge.addModdingDependenciesTo(sourceSets.verify)
+    dependencies {
+        verifyCompileOnly files(rootProject.file("../testrig/downloads/${lostcities_compile_jar}"))
+    }
+    neoForge {
+        mods {
+            "${mod_id}" { sourceSet sourceSets.main }
+            lostcities_devtool_verify { sourceSet sourceSets.verify }
+        }
+        runs {
+            verifyClient {
+                client()
+                sourceSet = sourceSets.verify
+                gameDirectory = project.file(project.findProperty('verify_dir') ?: 'run')
+            }
+        }
+    }
+
+    jar {
+        from(rootProject.file('LICENSE.txt')) {
+            rename { "LICENSE_${mod_id}.txt" }
+        }
+    }
+}

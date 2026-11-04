@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -96,7 +97,7 @@ def write_config(**overrides):
         "\n".join(out) + "\n")
 
 
-def stop(proc):
+def stop(proc, may_hang=False):
     if proc is None:
         return
     try:
@@ -104,10 +105,14 @@ def stop(proc):
             con.command("stop")
     except Exception:
         pass
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    if may_hang:
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=60)
+        return
+    rig.stopped(proc, 180)
 
 
 def row(char, n=16):
@@ -279,9 +284,12 @@ print("the fixture points the `full` street shape at a part of %s\n" % MARK)
 
 print("=" * 72)
 print("1. fixFullStreetShape off: the `full` street shape is never reached")
-off, _ = generated(fixFullStreetShape=False)
+off, off_said = generated(fixFullStreetShape=False)
 print("  %s in the sampled city: %d" % (MARK.replace("minecraft:", ""), off))
-if off != 0:
+# Lost Cities before 8.3.0 rolls the street type with no such bug, and the mod skips the
+# repair. The toggle should then change nothing, in place of the two claims below.
+NO_STREET_BUG = "BuildingInfoStreetMixin skipped" in str(off_said)
+if off != 0 and not NO_STREET_BUG:
     fail("the `full` shape drew %d blocks with the repair off, so either the repair "
          "is not what makes it reachable or the fixture is drawing it another way"
          % off)
@@ -290,7 +298,12 @@ print("\n" + "=" * 72)
 print("2. fixFullStreetShape on: it is reached")
 on, _ = generated(fixFullStreetShape=True)
 print("  %s in the sampled city: %d" % (MARK.replace("minecraft:", ""), on))
-if on == 0:
+if NO_STREET_BUG:
+    print("  this Lost Cities has no such bug, so the toggle should change nothing")
+    if off != on:
+        fail("the repair is skipped on this Lost Cities and the count still moved, "
+             "from %d to %d" % (off, on))
+elif on == 0:
     fail("the repair changed nothing: the `full` shape still drew nothing. Either "
          "the mixin stopped applying or the street type is chosen somewhere else now")
 elif off == on:
@@ -317,18 +330,28 @@ def with_broken_asset(reload=False, **toggles):
     """Boot with assets the check is documented to refuse, and hand back the log."""
     install()
     lc = os.path.join(WORLD, "datapacks", PACK, "data", NS, "lostcities")
+    def write_mono():
+        os.makedirs(os.path.join(lc, "worldstyles"), exist_ok=True)
+        io.open(os.path.join(lc, "worldstyles", "brokenmono.json"), "w", encoding="utf-8",
+                newline="\n").write(json.dumps(BROKEN_WORLDSTYLE, indent=2))
+
     for kind, name, body in (("buildings", "broken", BROKEN),
-                             ("conditions", "brokenloot", BROKEN_CONDITION),
-                             ("worldstyles", "brokenmono", BROKEN_WORLDSTYLE)):
+                             ("conditions", "brokenloot", BROKEN_CONDITION)):
         os.makedirs(os.path.join(lc, kind), exist_ok=True)
         io.open(os.path.join(lc, kind, name + ".json"), "w", encoding="utf-8",
                 newline="\n").write(json.dumps(body, indent=2))
+    # A server from 1.21 does not survive this one at boot, so it arrives with the
+    # other file only a /reload can read.
+    if not rig.STRICT_CODECS:
+        write_mono()
     write_config(**toggles)
     proc, log = rig.boot()
     if reload:
         io.open(os.path.join(lc, "conditions", "unreadable.json"), "w",
                 encoding="utf-8", newline="\n").write(
             json.dumps(UNREADABLE_CONDITION, indent=2))
+        if rig.STRICT_CODECS:
+            write_mono()
         before = len(log)
         with Rcon(port=25575, password="lcwiki") as con:
             con.command("reload")
@@ -364,6 +387,10 @@ else:
         print("  %-48s %s" % (what, "reported" if named else "SILENT"))
         if not named:
             fail("the asset check said nothing about %s (%s)" % (what, where))
+    # On 1.21 a list here stops the next start, and saying the part is merely ignored
+    # would send an author looking in the wrong place.
+    if rig.STRICT_CODECS and "Lost Cities refuses this" not in said:
+        fail("the monorail finding does not say the next start will be refused")
 
 print("\n" + "=" * 72)
 print("4. validateOnLoad off: it says nothing")
@@ -474,7 +501,10 @@ def with_json5_style(**toggles):
               % type(e).__name__)
         return 0
     finally:
-        stop(proc)
+        # With the extension refused the world style never registers, and generation
+        # throwing on it is the documented outcome. A server left in that state need not
+        # stop cleanly, so it is the one case here where a hang is not a finding.
+        stop(proc, may_hang=toggles.get("acceptJson5Extension") is False)
 
 
 on7 = with_json5_style(acceptJson5Extension=True, validateOnLoad=False)

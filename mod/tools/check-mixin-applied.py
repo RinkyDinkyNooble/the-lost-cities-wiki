@@ -175,10 +175,7 @@ def boot():
         if not line:
             break
         seen.append(line)
-    try:
-        proc.wait(timeout=60)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 60)
     return "".join(seen)
 
 
@@ -201,7 +198,11 @@ try:
     print()
     for mixin, target in TARGETS:
         path = os.path.join(EXPORT, target.replace("/", os.sep) + ".class")
-        if os.path.isfile(path):
+        # MixinPlugin's call, on a Lost Cities without the code a repair patches.
+        # check-neoforge-boot checks that call against what the jar really holds.
+        if "%s skipped: this Lost Cities has no" % mixin in text:
+            print("  skipped  %-28s not on this Lost Cities" % mixin)
+        elif os.path.isfile(path):
             print("  applied  %-28s into %s" % (mixin, target))
         else:
             fail("%s did not apply: %s was never transformed. Either the mixin "

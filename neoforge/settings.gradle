@@ -1,0 +1,14 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.neoforged.net/releases' }
+    }
+}
+
+rootProject.name = 'lostcities_devtool_neoforge'
+
+// One project per jar. `targets/<name>/` holds what differs from `src/` and nothing else.
+['1.21.1', '1.21.11'].each { name ->
+    include name
+    project(":${name}").projectDir = file("targets/${name}")
+}

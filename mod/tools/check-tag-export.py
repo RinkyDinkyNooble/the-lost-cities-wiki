@@ -39,6 +39,11 @@ from rig import fail, failures  # noqa: E402
 
 SERVER = rig.SERVER
 JAR = rig.jar()
+# Minecraft 1.21.2 made a container's lock an item predicate under a lowercase key,
+# and a chest given the old key keeps nothing.
+LOCK = "lock" if rig.MINECRAFT == "1.21.11" else "Lock"
+LOCK_SNBT = ('lock:{items:"minecraft:stick"}' if LOCK == "lock"
+             else 'Lock:"opensesame"')
 WORKSHOP = "lostcitiesdevtool:workshop"
 WORLD = os.path.join(SERVER, "world")
 PLOTS = os.path.join(WORLD, "lostcitiesdevtool", "plots.json")
@@ -107,9 +112,9 @@ try:
         # export that honoured `!` from one that ignored it and treated every entry
         # as a keep-list. Lock is the third, and it is what separates them.
         con.command(
-            'execute in %s run setblock %d %d %d minecraft:chest{CustomName:'
-            '\'{"text":"crate"}\',Lock:"opensesame",'
-            'Items:[{Slot:0b,id:"minecraft:diamond",Count:7b}]}'
+            ('execute in %s run setblock %d %d %d minecraft:chest{CustomName:'
+             '\'{"text":"crate"}\',' + LOCK_SNBT + ','
+             'Items:[{Slot:0b,id:"minecraft:diamond",Count:7b}]}')
             % (WORKSHOP, x + 4, BASE, z + 4))
         con.command("execute in %s positioned %d 10 %d run lcdev plot set name yard"
                     % (WORKSHOP, x + 8, z + 8))
@@ -123,7 +128,7 @@ try:
             fail("the chest exported with no tag at all, so nothing below this "
                  "check is testing what it claims")
         else:
-            for key in ("Items", "CustomName", "Lock"):
+            for key in ("Items", "CustomName", LOCK):
                 if key not in tag:
                     fail("the chest's %s was not exported by default" % key)
 
@@ -140,7 +145,7 @@ try:
             # Lock is the one that separates this from the next case: a keep-list
             # naming CustomName has to lose it, and a drop-list naming Items has to
             # keep it.
-            for key in ("Items", "Lock"):
+            for key in ("Items", LOCK):
                 if key in tag:
                     fail("a keep-list naming only CustomName still exported %s"
                          % key)
@@ -159,7 +164,7 @@ try:
         else:
             if "Items" in tag:
                 fail("!Items still exported Items")
-            for key in ("CustomName", "Lock"):
+            for key in ("CustomName", LOCK):
                 if key not in tag:
                     fail("!Items also lost %s, which it did not name" % key)
 
@@ -185,7 +190,7 @@ finally:
             con.command("stop")
     except Exception:
         proc.kill()
-    proc.wait(timeout=120)
+    rig.stopped(proc)
 
 print("\n" + "=" * 72)
 if failures:

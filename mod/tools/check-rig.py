@@ -65,7 +65,7 @@ if code != 0 or len(rows) != len(MANIFEST["versions"]):
     fail("`rig.py list` gave %d rows for %d versions, exit %d"
          % (len(rows), len(MANIFEST["versions"]), code))
 
-checks = MANIFEST.get("checks")
+checks = rig.CHECKS
 code, out = cli("doctor", str(checks))
 print("  doctor %s: exit %d, %s" % (checks, code,
                                     out.strip().splitlines()[-1] if out.strip()
@@ -133,7 +133,7 @@ else:
     shutil.copy(os.path.join("testrig", "downloads", OTHER), os.path.join(MODS, OTHER))
     print("  planted %s where %s belongs" % (OTHER, WANT))
 
-    jar = sorted(glob.glob("mod/build/libs/lostcities_devtool-*.jar"))[-1]
+    jar = rig.jar()
     rig.install(SERVER, jar)
     lost = sorted(e for e in os.listdir(MODS) if re.match(r"(?i)lostcities-", e))
     print("  after an install: %s, and the DevTool %s"

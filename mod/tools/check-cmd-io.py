@@ -292,7 +292,7 @@ finally:
             con.command("stop")
     except Exception:
         proc.kill()
-    proc.wait(timeout=120)
+    rig.stopped(proc)
 
 print("\n" + "=" * 72)
 if failures:

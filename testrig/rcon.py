@@ -3,12 +3,19 @@
 Minecraft answers a command with the same text a console operator would see, so
 this is a synchronous request/response channel into a running server.
 """
+import os
 import socket
 import struct
+import time
 
 SERVERDATA_AUTH = 3
 SERVERDATA_EXECCOMMAND = 2
 SERVERDATA_RESPONSE_VALUE = 0
+
+# How long a chunk load gets to finish before a stop. On NeoForge 21.0.167, with no mods
+# at all, a stop while a chunk is being re-forced as it unloads never returns: vanilla's
+# shutdown loop waits on a generation count that nothing will release. 21.11.45 does not.
+STOP_SETTLE_SECONDS = 5
 
 
 class RconError(Exception):
@@ -17,6 +24,8 @@ class RconError(Exception):
 
 class Rcon:
     def __init__(self, host="127.0.0.1", port=25575, password="lcwiki", timeout=600.0):
+        # LCRIG_RCON_PORT moves every check at once, for a rig whose usual port is taken.
+        port = int(os.environ.get("LCRIG_RCON_PORT", port))
         self.addr = (host, port)
         self.password = password
         self.timeout = timeout
@@ -52,6 +61,8 @@ class Rcon:
 
     def command(self, text: str) -> str:
         """Run one command and return the server's reply as plain text."""
+        if text.strip() == "stop":
+            time.sleep(STOP_SETTLE_SECONDS)
         self._send(SERVERDATA_EXECCOMMAND, text)
         body = ""
         # A long reply arrives split across packets. An empty trailing packet

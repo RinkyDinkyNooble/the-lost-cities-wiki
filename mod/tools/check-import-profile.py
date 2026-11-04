@@ -232,6 +232,8 @@ def blocks_at(con, plot, block):
     con.command("execute in %s run forceload add %d %d %d %d"
                 % (WORKSHOP, x, z, x + 15, z + 15))
     con.command("execute in %s run forceload add 3990 3990 4031 4031" % WORKSHOP)
+    rig.await_loaded(con, WORKSHOP, x, z, x + 15, z + 15)
+    rig.await_loaded(con, WORKSHOP, 3990, 3990, 4031, 4031)
     reply = con.command("execute in %s run clone %d %d %d %d %d %d 4000 %d 4000 "
                         "filtered %s"
                         % (WORKSHOP, x, COLUMN_BOTTOM, z, x + 15, COLUMN_TOP,
@@ -283,7 +285,7 @@ def run_case(label, threshold, assertions, second=None):
                 con.command("stop")
         except Exception:
             proc.kill()
-        proc.wait(timeout=120)
+        rig.stopped(proc)
 
 
 # --------------------------------------------------------------- case A

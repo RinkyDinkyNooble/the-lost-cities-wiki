@@ -579,11 +579,18 @@ def cmd_matrix(manifest, args):
 # own paths are.
 
 _MANIFEST = load_manifest()
-CHECKS = _MANIFEST["checks"]
+# LCRIG_CHECKS runs the same checks on another Lost Cities without editing the manifest.
+CHECKS = os.environ.get("LCRIG_CHECKS") or _MANIFEST["checks"]
 _TARGET = _MANIFEST["versions"][CHECKS]
-_INSTALL = _MANIFEST["servers"][_TARGET["server"]]
+# LCRIG_SERVER runs on another install, as the bundled jar does on 1.21 and on 1.21.1.
+_SERVER_KEY = os.environ.get("LCRIG_SERVER") or _TARGET["server"]
+_INSTALL = _MANIFEST["servers"][_SERVER_KEY]
 
-SERVER = "testrig/servers/" + _TARGET["server"]
+SERVER = "testrig/servers/" + _SERVER_KEY
+MINECRAFT = _INSTALL["minecraft"]
+# From 1.21 a wrong-typed optional field in an asset stops the server. Before it, the
+# field reads as absent. A fixture that is meant to boot has to know which.
+STRICT_CODECS = _INSTALL["loader"] == "neoforge"
 LOADER = _INSTALL["loader_dir"]
 WORLD = os.path.join(SERVER, "world")
 
@@ -632,10 +639,15 @@ def jdk(tool):
 
 
 def jar():
-    """The DevTool's build, the last by name when `mod/build/libs` holds several."""
-    found = sorted(glob.glob("mod/build/libs/lostcities_devtool-*.jar"))
+    """The DevTool's build for the checks' version, the last by name if it has several.
+
+    A version's `devtool_build` names its folder. The Forge line has none and uses
+    `mod/build/libs`.
+    """
+    folder = _TARGET.get("devtool_build", "mod/build/libs")
+    found = sorted(glob.glob(folder + "/lostcities_devtool-*.jar"))
     if not found:
-        raise SystemExit("no build in mod/build/libs. Run: cd mod && ./gradlew build")
+        raise SystemExit(f"no build in {folder}. Build it with gradlew in mod/ or neoforge/")
     return found[-1]
 
 
@@ -688,7 +700,7 @@ def lost_cities(mods):
     print(f"rig: Lost Cities set to {want}, from {', '.join(have) or 'none'}")
 
 
-def boot(must_start=True):
+def boot(must_start=True, jvm_args=()):
     """Start the checks' server and return `(process, log)` once it takes commands.
 
     The log keeps growing after that. A thread reads everything the server prints
@@ -704,7 +716,7 @@ def boot(must_start=True):
     would fail every check after it for a reason none of them tests.
     """
     args = "@" + os.path.join("libraries", LOADER, "win_args.txt")
-    proc = subprocess.Popen([java(), "@user_jvm_args.txt", args, "nogui"],
+    proc = subprocess.Popen([java(), *jvm_args, "@user_jvm_args.txt", args, "nogui"],
                             cwd=SERVER, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace")
@@ -729,6 +741,40 @@ def boot(must_start=True):
         print("\n".join(log[-25:]))
         raise SystemExit("server did not start")
     return None, log
+
+
+def await_loaded(con, dimension, x1, z1, x2, z2, timeout=60):
+    """Wait until every chunk of a box of block coordinates is loaded.
+
+    From Minecraft 1.21 `/forceload add` answers before the chunks are there, so a
+    `/clone` straight after it copies nothing and says so only in its reply. Stopping
+    the server at that moment can also hang it for good: NeoForge 21.0.167 with no mods
+    at all did so 2 times in 10, because vanilla's shutdown loop waits on a chunk whose
+    load was still under way.
+    """
+    deadline = time.time() + timeout
+    for cx in range(x1 >> 4, (x2 >> 4) + 1):
+        for cz in range(z1 >> 4, (z2 >> 4) + 1):
+            while "passed" not in con.command("execute in %s if loaded %d 64 %d"
+                                              % (dimension, cx << 4, cz << 4)).lower():
+                if time.time() > deadline:
+                    fail(f"chunk {cx},{cz} of {dimension} did not load in {timeout} seconds")
+                    return
+                time.sleep(0.2)
+
+
+def stopped(proc, timeout=120):
+    """Wait for a server told to stop, killing it if it never does.
+
+    A server left running holds the rig's ports, and every check after it then fails
+    to bind. One hang stays one failure, named by the check it happened in.
+    """
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=60)
+        fail(f"the server did not stop within {timeout} seconds, so it was killed")
 
 
 # ---------------------------------------------------------------------- main

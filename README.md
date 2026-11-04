@@ -21,7 +21,7 @@ Depth on the parts you hit while authoring: what a value does rather than what a
 ## The DevTool
 
 `mod/` holds **The Lost Cities - DevTool**, a companion mod that implements what this
-wiki found. It reports which building caused a generation error, checks datapack files
+wiki found. `neoforge/` is its port to NeoForge 1.21, 1.21.1 and 1.21.11, not yet released. It reports which building caused a generation error, checks datapack files
 as they load and names the file and line, and accepts comments and `.json5` in Lost
 Cities assets. It adds nothing to the world.
 

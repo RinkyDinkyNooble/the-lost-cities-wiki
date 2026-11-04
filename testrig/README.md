@@ -272,5 +272,10 @@ their own version there, so this is what keeps a check from testing the wrong on
 |---|---|
 | Another Lost Cities version on the same server | `"checks"` |
 | Another loader or Minecraft version | `"checks"`, once that version has a `servers` entry and is installed |
+| One run on another version | Nothing. Set `LCRIG_CHECKS=<version>`, and `LCRIG_SERVER=<server>` for another install |
+| Another RCON port, for a rig whose usual one is taken | `LCRIG_RCON_PORT`, with `rcon.port` set to match in the server's `server.properties` |
+
+A version's `devtool_build` names the folder its DevTool jar is built into. Without one
+the checks use `mod/build/libs`.
 
 `doctor <version>` says whether the version the checks name is ready.

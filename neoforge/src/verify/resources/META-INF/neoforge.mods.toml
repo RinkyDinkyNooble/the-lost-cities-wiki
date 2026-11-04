@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="0BSD"
+
+[[mods]]
+modId="lostcities_devtool_verify"
+version="1"
+displayName="DevTool client verify, never shipped"
+
+[[dependencies.lostcities_devtool_verify]]
+    modId="lostcities_devtool"
+    type="required"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"

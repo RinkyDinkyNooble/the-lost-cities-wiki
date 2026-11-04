@@ -265,12 +265,48 @@ public class ValidatorProbe {
     );
 
     /** Every kind, so a bare empty object cannot throw in any of them. */
+    /**
+     * From 1.21 a wrong-typed optional field stops the server, so the finding has to say
+     * that, and a number under a boolean test is wrong there though 1.20.1 read it.
+     * Every case asserts both modes: the toggle that does nothing would pass one.
+     */
+    static int strictCases() {
+        String[][] cases = {
+            {"buildings", "{\"filler\":\"#\",\"parts\":[{\"part\":\"p\",\"top\":\"yes\"}]}", "as if 'top'", "refuses"},
+            {"buildings", "{\"filler\":\"#\",\"parts\":[{\"part\":\"p\",\"top\":1}]}", "", "refuses"},
+            {"buildings", "{\"filler\":\"#\",\"parts\":[{\"part\":\"p\",\"floor\":true}]}", "", "refuses"},
+            {"buildings", "{\"filler\":\"#\",\"parts\":[{\"part\":\"p\",\"range\":1}]}", "every level", "refuses"},
+            {"worldstyles", "{\"parts\":{\"monorails\":{\"both\":[\"a\"]}}}", "monorails_both", "refuses"},
+        };
+        int failed = 0;
+        for (String[] c : cases) {
+            JsonObject json = JsonParser.parseString(c[1]).getAsJsonObject();
+            for (boolean strict : new boolean[]{false, true}) {
+                AssetValidator.strictOptionalFields(strict);
+                StringBuilder said = new StringBuilder();
+                for (Finding f : AssetValidator.validate("probe.json", c[0], json, c[1])) {
+                    said.append(f.message()).append(' ').append(f.fix()).append(' ');
+                }
+                String want = strict ? c[3] : c[2];
+                boolean ok = want.isEmpty()
+                        ? !said.toString().contains("refuses") : said.toString().contains(want);
+                System.out.printf("  %-6s strict=%-5s %s%n", ok ? "ok" : "FAILED", strict, c[1]);
+                if (!ok) {
+                    failed++;
+                }
+            }
+        }
+        AssetValidator.strictOptionalFields(false);
+        return failed;
+    }
+
     static final List<String> KINDS =
             List.of("buildings", "palettes", "parts", "worldstyles", "citystyles",
                     "conditions");
 
     public static void main(String[] args) {
         int failed = 0;
+        failed += strictCases();
         for (Case c : CASES) {
             List<Finding> found;
             try {

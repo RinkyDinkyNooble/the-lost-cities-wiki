@@ -92,6 +92,10 @@ def comments():
 
 
 def main():
+    # VERSION JAR KEYS OUT writes another version's reference; no arguments is the Forge one.
+    global VERSION, JAR, KEYS, OUT
+    if len(sys.argv) == 5:
+        VERSION, JAR, KEYS, OUT = sys.argv[1:5]
     if not os.path.isfile(JAR):
         raise SystemExit("no %s. The jar is compile-only and gitignored." % JAR)
 
@@ -114,7 +118,9 @@ def main():
                  "type": meta[key].get("type"),
                  "comment": said[key]}
         for extra in ("min", "max", "default"):
-            if extra in meta[key]:
+            # An empty string or list is what a booted server's default.json holds for
+            # a key with no default, and ProfileKeys reads each of these as one value.
+            if extra in meta[key] and meta[key][extra] not in ("", []):
                 entry[extra] = meta[key][extra]
         doc["keys"][key] = entry
 

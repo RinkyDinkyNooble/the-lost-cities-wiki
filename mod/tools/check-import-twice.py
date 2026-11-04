@@ -169,10 +169,7 @@ try:
 
         con.command("stop")
 finally:
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 180)
 
 if os.path.isfile(dest):
     os.remove(dest)

@@ -63,10 +63,7 @@ BASE = -63
 
 
 def stop(proc):
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 180)
 
 
 def read_plots():
@@ -447,6 +444,7 @@ try:
         by_id = read_plots()
         con.command("execute in %s run forceload add %d %d %d %d"
                     % ((WORKSHOP,) + SCRATCH_BOX))
+        rig.await_loaded(con, WORKSHOP, *SCRATCH_BOX)
 
         for plot_id, tall, _, _ in CASES:
             p = by_id[plot_id]
@@ -455,9 +453,14 @@ try:
             sx, sz = SCRATCH[plot_id]
             con.command("execute in %s run forceload add %d %d %d %d"
                         % (WORKSHOP, x, z, x2, z2))
-            con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d"
-                        % (WORKSHOP, x, BASE, z, x2, BASE + tall - 1, z2,
-                           sx, BASE, sz))
+            rig.await_loaded(con, WORKSHOP, x, z, x2, z2)
+            copied = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d"
+                                 % (WORKSHOP, x, BASE, z, x2, BASE + tall - 1, z2,
+                                    sx, BASE, sz))
+            print("  copied %-24s %s" % (plot_id, copied.strip()[:70]))
+            if not re.search(r"[1-9][0-9]* block", copied):
+                fail("%s was not copied aside, so the comparison would measure nothing: %s"
+                     % (plot_id, copied.strip()[:100]))
             con.command("execute in %s run fill %d %d %d %d %d %d minecraft:air"
                         % (WORKSHOP, x, BASE, z, x2, BASE + tall - 1, z2))
 

@@ -91,9 +91,16 @@ python mod/tools/check-cmd-workshop.py
 python mod/tools/check-cmd-io.py
 python mod/tools/check-palette-pool.py
 python mod/tools/check-config.py
+python mod/tools/check-neoforge-sweep.py
+python mod/tools/check-neoforge-boot.py
+python mod/tools/check-neoforge-client.py
 ```
 
-There are 34. Eight need no server and finish in seconds each: `check-rig`,
+The last three are for the NeoForge jars and read their builds in `neoforge/`. There,
+`LCRIG_CHECKS=<version>` runs the rest on a NeoForge version, except `check-mixin-targets`,
+whose counterpart is `check-neoforge-sweep`. `check-neoforge-client` opens a game window.
+
+The first 34 are the Forge jar's. Eight need no server and finish in seconds each: `check-rig`,
 `check-core`, `check-mixin-targets`, `check-validator`, `check-layout`, `check-tags`,
 `check-licence-text` and `check-profile-order`. The other 26 boot at least one
 apiece; most take about thirty seconds, `check-config` takes several minutes
@@ -109,6 +116,12 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       Cities version, by exact descriptor and by call count inside its method. Reads
       the jars, needs no server, and is the check that says whether the declared
       version range is honest
+- [ ] `check-neoforge-sweep`, every Lost Cities 8.x and 9.x has a shape a mixin handles,
+      and every member the built NeoForge jars use. Needs no server
+- [ ] `check-neoforge-boot`, each of those versions boots with the built jar, and holds
+      the patches it should and only those
+- [ ] `check-neoforge-client`, the client-only features work on a real client, on each
+      era of Lost Cities
 - [ ] `check-mixin-applied`, every server side mixin reached its target on a running
       server. Two worlds, spheres and default, because no single one loads them all
 - [ ] `check-validator`, every asset-check rule, and nothing thrown by a malformed

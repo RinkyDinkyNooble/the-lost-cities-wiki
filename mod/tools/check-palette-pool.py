@@ -344,10 +344,7 @@ try:
                            sx, BASE, sz))
 finally:
     shut()
-    try:
-        proc.wait(timeout=180)
-    except Exception:
-        proc.kill()
+    rig.stopped(proc, 180)
 
 # ------------------------------------------------- half two, read it back again
 
@@ -461,10 +458,7 @@ else:
             io.open(LEDGER, "w", encoding="utf-8", newline="\n").write(original)
     finally:
         shut()
-        try:
-            proc.wait(timeout=180)
-        except Exception:
-            proc.kill()
+        rig.stopped(proc, 180)
 
 print("\n" + "=" * 72)
 if failures:

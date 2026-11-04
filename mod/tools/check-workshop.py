@@ -372,10 +372,7 @@ try:
         con.command("stop")
 finally:
     if proc is not None:
-        try:
-            proc.wait(timeout=180)
-        except Exception:
-            proc.kill()
+        rig.stopped(proc, 180)
     if os.path.isfile(dest):
         os.remove(dest)
     print("\nremoved the jar, rig baseline is clean again")

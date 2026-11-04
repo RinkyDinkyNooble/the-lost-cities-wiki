@@ -1,0 +1,40 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="${mod_license}"
+issueTrackerURL="https://github.com/RinkyDinkyNooble/the-lost-cities-wiki/issues"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+authors="${mod_authors}"
+displayURL="https://rinkydinkynooble.github.io/the-lost-cities-wiki/"
+logoFile="logo.png"
+credits="The Lost Cities is by McJty, and the Lost Cities Discord answered questions no documentation covers. This is an unofficial companion mod, not affiliated with or endorsed by either."
+description='''${mod_description}'''
+
+[[mixins]]
+config="lostcities_devtool.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neo_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+# Hard dependency. Every feature patches or reads Lost Cities, so the mod is useless
+# without it and must load first.
+[[dependencies.${mod_id}]]
+    modId="lostcities"
+    type="required"
+    versionRange="${lostcities_version_range}"
+    ordering="AFTER"
+    side="BOTH"

@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.lostcitiesdevtool.mixin",
+  "plugin": "com.rinkynooble.lostcitiesdevtool.platform.MixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "mixins": [
+    "BuildingInfoMixin",
+    "BuildingInfoStreetMixin",
+    "ConditionContextAccessor",
+    "ConditionContextMixin",
+    "FileToIdConverterMixin",
+    "PathPackResourcesAccessor",
+    "LostCityFeatureMixin",
+    "ProfileSetupMixin",
+    "LostCitySphereFeatureMixin",
+    "LostCityTerrainFeatureMixin"
+  ],
+  "client": [
+    "GuiLCConfigAccessor",
+    "LostCitySetupMixin"
+  ],
+  "server": []
+}

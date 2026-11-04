@@ -101,6 +101,15 @@
    "loader_dir": "net/neoforged/neoforge/21.0.167",
    "url": "https://projects.neoforged.net/neoforged/neoforge"
   },
+  "neoforge-21.1.253": {
+   "loader": "neoforge",
+   "minecraft": "1.21.1",
+   "java": "21",
+   "installer": "neoforge-21.1.253-installer.jar",
+   "launch": "args",
+   "loader_dir": "net/neoforged/neoforge/21.1.253",
+   "url": "https://projects.neoforged.net/neoforged/neoforge"
+  },
   "neoforge-21.11.45": {
    "loader": "neoforge",
    "minecraft": "1.21.11",
@@ -233,6 +242,76 @@
    ],
    "note": "Chunk and highway planning per chunk and across threads. Changes 39 classes and adds 9 over 7.5.5; no new key and nothing the DevTool patches."
   },
+  "8.0.0": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.0.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.1.0": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.1.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.1.1": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.1.1.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.2.0": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.2.1": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.1.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
   "8.2.2": {
    "server": "neoforge-21.0.167",
    "mod_jar": "lostcities-1.21-8.2.2.jar",
@@ -245,7 +324,218 @@
     "predefined_sphere",
     "stuff"
    ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs",
    "note": "7.4-era code on a 1.21 loader. No overrideFloors, no frontchance, and scattered buildings never place."
+  },
+  "8.2.3": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.3.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.2.4": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.4.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.2.5": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.5.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.2.6": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.2.6.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.0": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.1": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.1.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.2": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.2.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcites"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.3": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.3.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.5": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.5.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.6": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.6.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.7": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.7.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.8": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.8.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.9": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.9.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.3.10": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.3.10.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.4.0": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.4.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
   },
   "8.4.1": {
    "server": "neoforge-21.0.167",
@@ -262,7 +552,120 @@
     "override_floors",
     "front_chance"
    ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs",
    "note": "Where the 7.5 changes reach the 1.21 line. Will not boot on a config left by 8.2.2: clear selectedProfile."
+  },
+  "8.4.2": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.4.2.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.4.4": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.4.4.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.4.5": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.4.5.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "8.4.6": {
+   "server": "neoforge-21.0.167",
+   "mod_jar": "lostcities-1.21-8.4.6.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.1/build/libs"
+  },
+  "9.4.0": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.4.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.4.1": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.4.1.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.4.2": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.4.2.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.5.0": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.5.0.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
   },
   "9.5.1": {
    "server": "neoforge-21.11.45",
@@ -279,7 +682,64 @@
     "override_floors",
     "front_chance"
    ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs",
    "note": "Matches 7.5.1 exactly on every pack run so far."
+  },
+  "9.5.2": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.5.2.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.5.4": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.5.4.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.5.5": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.5.5.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
+  },
+  "9.5.6": {
+   "server": "neoforge-21.11.45",
+   "mod_jar": "LostCities-1.21.11-9.5.6.jar",
+   "adapter": "modern",
+   "registries": {
+    "predefined_city": "predefinedcities"
+   },
+   "capabilities": [
+    "predefined_city",
+    "predefined_sphere",
+    "stuff"
+   ],
+   "devtool_build": "neoforge/targets/1.21.11/build/libs"
   },
   "10.0.1": {
    "server": "neoforge-26.1.2.96",

@@ -31,7 +31,24 @@ public final class AssetValidator {
             "top", "ground", "cellar", "isbuilding", "issphere", "floor",
             "chunkx", "chunkz", "range", "inpart", "belowpart", "inbuilding", "inbiome");
 
+    /** See {@link #strictOptionalFields(boolean)}. */
+    private static volatile boolean strictOptionalFields;
+
     private AssetValidator() {
+    }
+
+    /**
+     * Says what a wrong-typed optional field does on this game.
+     *
+     * <p>In the DataFixerUpper 1.20.1 ships it reads as absent, so the file loads and the
+     * field does nothing. From 1.21 it is an error: the server stops at start and
+     * Minecraft names the file. Measured on Lost Cities 8.4.6 and 9.5.6 for a monorail
+     * list, a string under {@code top} and {@code floor}, a number under {@code top}
+     * and a boolean under {@code floor}. {@code /reload} does not re-read these, so a
+     * bad edit reaches this check first and fails the next start.
+     */
+    public static void strictOptionalFields(boolean strict) {
+        strictOptionalFields = strict;
     }
 
     public static List<Finding> validate(String file, String kind, JsonObject json,
@@ -116,10 +133,13 @@ public final class AssetValidator {
                                 : "an object") + ", and it takes one part name",
                         "The monorail keys are plain strings, unlike the highway and "
                                 + "railway keys beside them, which accept either a "
-                                + "name or a list of them. Lost Cities reads this as "
+                                + "name or a list of them. " + (strictOptionalFields
+                                ? "Lost Cities refuses this, so the server stops at its "
+                                + "next start with an error naming this file"
+                                : "Lost Cities reads this as "
                                 + "no value and uses its own monorails_" + key
                                 + " instead, so the parts named here never appear "
-                                + "and nothing says so"));
+                                + "and nothing says so")));
             }
         }
     }
@@ -157,15 +177,20 @@ public final class AssetValidator {
             for (String key : List.of("ground", "top", "cellar", "floor")) {
                 boolean number = key.equals("floor");
                 if (!ref.has(key) || deadReported.contains(key)
-                        || (number ? Levels.integer(ref.get(key))
-                                : Levels.bool(ref.get(key))) != null) {
+                        || (strictOptionalFields
+                                ? Levels.exactType(ref.get(key), number)
+                                : (number ? Levels.integer(ref.get(key))
+                                : Levels.bool(ref.get(key))) != null)) {
                     continue;
                 }
                 deadReported.add(key);
                 out.add(Finding.error(file, lineOf(raw, key),
                         "'" + key + "' is written as " + ref.get(key) + ", which is not "
                                 + (number ? "a number" : "true or false"),
-                        "Lost Cities reads a value it cannot parse as no test at all, "
+                        strictOptionalFields
+                                ? "Lost Cities refuses this, so the server stops at its "
+                                + "next start with an error naming this file"
+                                : "Lost Cities reads a value it cannot parse as no test at all, "
                                 + "so this part is placed as if '" + key
                                 + "' were not there"));
             }
@@ -186,8 +211,11 @@ public final class AssetValidator {
                 if (value == null) {
                     out.add(Finding.error(file, lineOf(raw, "range"),
                             "'range' is not text", "It is two integers in a string, "
-                                    + "as in \"0,2\". Anything else is read as no "
-                                    + "range, so this part applies at every level"));
+                                    + "as in \"0,2\". " + (strictOptionalFields
+                                    ? "Lost Cities refuses anything else, so the server "
+                                    + "stops at its next start with an error naming this file"
+                                    : "Anything else is read as no "
+                                    + "range, so this part applies at every level")));
                     continue;
                 }
                 if (Levels.range(value) == null) {
