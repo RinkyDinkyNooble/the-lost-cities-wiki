@@ -12,6 +12,12 @@ client plays offline.
 Answered here and nowhere else: `anchorCitiesButton`, `rightClickCyclesProfilesBack`,
 `fixCustomizeCrash`, and whether the two client mixins apply. Not answered: whether the
 screen looks right.
+
+It also joins a server that has the mod from a client that does not, once per jar, because
+the CurseForge page says a client install is optional. The client's log has to show the mod
+absent, and the server has to count one player still online after a pause.
+
+    python mod/tools/check-neoforge-client.py --join 8.4.6
 """
 import glob
 import io
@@ -21,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -72,7 +79,90 @@ def one(version):
     return bad, lines
 
 
+JOIN = ["8.4.6", "9.5.6"]
+JOIN_SECONDS = 240
+
+
+def join_one():
+    """In a process of its own, because rig binds its paths at import. True if it joined."""
+    os.chdir(REPO)
+    sys.path.insert(0, "testrig")
+    from rcon import Rcon
+    import rig
+
+    version = rig.CHECKS
+    v = MANIFEST["versions"][version]
+    target = v["devtool_build"].split("/")[2]
+    installed = rig.install(rig.SERVER, rig.jar())
+    shutil.rmtree(rig.WORLD, ignore_errors=True)
+    shutil.rmtree(os.path.join(rig.SERVER, "config"), ignore_errors=True)
+    props = io.open(os.path.join(rig.SERVER, "server.properties"), encoding="utf-8").read()
+    found = re.search(r"^server-port=(\d+)", props, re.M)
+    port = found.group(1) if found else "25565"
+
+    run_dir = os.path.join(NEO, "targets", target, "run-join")
+    shutil.rmtree(run_dir, ignore_errors=True)
+    os.makedirs(os.path.join(run_dir, "mods"))
+    shutil.copy(os.path.join(REPO, "testrig", "downloads", v["mod_jar"]), os.path.join(run_dir, "mods"))
+    # A first launch shows the accessibility screen, which would hold the connection back.
+    io.open(os.path.join(run_dir, "options.txt"), "w", encoding="utf-8").write("onboardAccessibility:false\n")
+
+    joined = False
+    proc, log = rig.boot()
+    gradlew = os.path.join(NEO, "gradlew.bat" if os.name == "nt" else "gradlew")
+    client = subprocess.Popen([gradlew, "-p", NEO, ":%s:runJoinClient" % target, "-Pjoin_port=" + port,
+                               "--console=plain", "-q"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + JOIN_SECONDS
+        with Rcon(password="lcwiki") as con:
+            while time.time() < deadline and not joined:
+                time.sleep(3)
+                joined = "There are 1 of" in con.command("list")
+                # Refused, and said why in the server's log. No need to wait out the clock.
+                if any("lost connection" in line for line in log):
+                    break
+            if joined:
+                time.sleep(5)
+                joined = "There are 1 of" in con.command("list")
+    finally:
+        # gradlew is a shell script, so the whole tree has to go or the window stays open.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(client.pid)], capture_output=True)
+        client.wait(60)
+        with Rcon(password="lcwiki") as con:
+            con.command("stop")
+        rig.stopped(proc)
+        if os.path.isfile(installed):
+            os.remove(installed)
+    client_log = os.path.join(run_dir, "logs", "latest.log")
+    text = io.open(client_log, encoding="utf-8", errors="replace").read() if os.path.isfile(client_log) else ""
+    if "The Lost Cities - DevTool loaded" in text:
+        print("FAIL the client has the mod, so this proves nothing about a client without it")
+        return 2
+    said = [line.strip()[:150] for line in log if "lost connection" in line]
+    print("%s, a client without the mod: %s" % (version, "joined and stayed" if joined
+                                                else "did not join. " + (said[0] if said else "")))
+    return 0 if joined else 1
+
+
+def join(version):
+    run = subprocess.run([sys.executable, os.path.abspath(__file__), "--join-one"],
+                         env=dict(os.environ, LCRIG_CHECKS=version), capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
+    shown = [x for x in run.stdout.strip().splitlines() if not x.startswith("rig: ")]
+    print("  " + (shown[-1][:220] if shown else run.stderr[-300:]), flush=True)
+    return ["%s: a client without the mod, exit %d" % (version, run.returncode)] if run.returncode else []
+
+
 def main():
+    if "--join-one" in sys.argv:
+        return join_one()
+    if "--join" in sys.argv:
+        problems = []
+        for version in [a for a in sys.argv[1:] if not a.startswith("-")] or JOIN:
+            problems += join(version)
+        print()
+        print("\n".join("FAIL " + p for p in problems) or "a client without the mod joins")
+        return 1 if problems else 0
     wanted = sys.argv[1:] or ERAS
     failed = []
     for version in wanted:
@@ -90,7 +180,13 @@ def main():
         print("FAILED on: " + ", ".join(failed))
         return 1
     print("client features hold on: " + ", ".join(wanted))
-    return 0
+    if sys.argv[1:]:
+        return 0
+    problems = []
+    for version in JOIN:
+        problems += join(version)
+    print("\n".join("FAIL " + p for p in problems) or "a client without the mod joins")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

@@ -84,6 +84,18 @@ cd neoforge && ./gradlew build
 
 Jars land in `targets/<name>/build/libs/`.
 
+## Releasing
+
+`../mod/RELEASING.md` is the procedure. What differs here:
+
+| Step | For these jars |
+|---|---|
+| Number | One feature number, the Lost Cities line in the suffix: `3.2.0-8.x`, `3.2.0-9.x`. Set `mod_version` in each `targets/<name>/gradle.properties` |
+| Audit | No `mcjty/` and no `verify/` entries. `META-INF/neoforge.mods.toml`, `logo.png`, `LICENSE_lostcities_devtool.txt` and `lostcities_devtool.mixins.json` present. No refmap, since NeoForge runs on official names. Around 400 KB |
+| Java | Both are compiled for Java 21, class file version 65, and tested on 21.0.12 |
+| CurseForge | The first jar is uploaded against both 1.21 and 1.21.1 |
+| Changelog | `../mod/description/changelog-<version>.md`, one per jar |
+
 ## Reference data
 
 ```bash

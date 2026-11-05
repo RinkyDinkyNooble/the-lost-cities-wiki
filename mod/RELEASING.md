@@ -1,6 +1,7 @@
 # Releasing
 
-Run in order. Every step is a command or a yes/no check.
+Run in order. Every step is a command or a yes/no check. This is the Forge jar's list;
+`../neoforge/README.md` has what differs for the NeoForge jars.
 
 ## 1. Decide the number
 
@@ -174,7 +175,7 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       character is one a slice row can carry, and the pack reads back block for block
 - [ ] `check-config`, a toggle changes what the mod does in both directions.
       `fixFullStreetShape` off draws none of the `full` street shape and on draws
-      1504 of it
+      760 of it
 - [ ] No mixin failures in the rig's log:
       `grep -ci "mixin apply failed\|InvalidInjection" testrig/servers/forge-1.20.1-47.4.10/logs/debug.log`
       is 0

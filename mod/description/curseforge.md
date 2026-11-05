@@ -7,26 +7,22 @@ around inside it, and find the mistake in the one you are writing.
 It adds no blocks, items, mobs or structures to your world, and nothing it does changes
 world generation unless you switch on one of the optional fixes.
 
-| | |
-|---|---|
-| Minecraft | 1.20.1 |
-| Forge | 47+ |
-| The Lost Cities | 7.4.12 **or** 7.5.1 to 7.5.6, required. One file per line, see below |
-| Java | 17 or newer |
-| Licence | [0BSD](https://opensource.org/license/0bsd) |
+Pick the file that matches your game and your Lost Cities. The Lost Cities is required.
 
-Pick the file that matches your Lost Cities version. A mod that rewrites another mod's
-methods is tied to the shape of those methods, and 7.5 moved two of them, so one file
-cannot serve both lines.
+| Minecraft | Loader | Your Lost Cities | Java | Download |
+|---|---|---|---|---|
+| 1.21.11 | NeoForge 21.11 | 9.4.0 to 9.5.6 | 21 or newer | `3.2.0-9.x` |
+| 1.21, 1.21.1 | NeoForge 21.0, 21.1 | 8.0.0 to 8.4.6 | 21 or newer | `3.2.0-8.x` |
+| 1.20.1 | Forge 47+ | 7.5.1 to 7.5.6 | 17 or newer | `3.1.2-7.5-beta` |
+| 1.20.1 | Forge 47+ | 7.4.12 | 17 or newer | `3.0.0` |
 
-| Your Lost Cities | Download |
-|---|---|
-| 7.4.12 | `3.0.0` |
-| 7.5.1, 7.5.2, 7.5.3, 7.5.4, 7.5.5, 7.5.6 | `3.1.2-7.5-beta` |
+The Lost Cities has no NeoForge release for Minecraft 1.21.2 to 1.21.10, so neither does this.
 
-The two files were the same mod through `3.0.0`. Only the 7.5 file is updated now:
-`3.1.2-7.5-beta` carries every fix since, two of them for data loss, and `3.0.0`
-has none of them.
+A mod that rewrites another mod's methods is tied to the shape of those methods, which is
+why there are several files. Only the 7.4.12 file has stopped being updated: it has none of
+the fixes since `3.0.0`, two of them for data loss.
+
+Released under [0BSD](https://opensource.org/license/0bsd).
 
 ---
 
@@ -69,7 +65,7 @@ Build in the plots with whatever you normally build with. Then compile the lot:
 ```
 
 That writes a complete datapack and the profile that goes with it, ready to drop into a
-world. A pack made this way generated a city with **10,672 gold blocks** in it.
+world. A pack made this way generated a city with **6,112 gold blocks** in it.
 
 `/lcdev export mypack plot` writes just the plot you are standing on, as a fragment
 with no world style, for sharing one building rather than a city.
@@ -148,12 +144,15 @@ Lost Cities asset check: <span style="color:#ed3d3d">2 errors</span>, <span styl
 It catches floor ranges that leave a level with nothing to build, conditions that can
 never match, invalid block names, weighted lists that do not add up, layers that are the
 wrong size, Condition entries whose weight is negative, adds up to nothing or cannot be
-read, and two faults that otherwise pass in silence: a monorail part written as a list,
-which Lost Cities swaps for its own default part, and an inline palette written as a
+read, and two faults that otherwise pass in silence on 1.20.1: a monorail part written as a
+list, which Lost Cities swaps for its own default part, and an inline palette written as a
 bare list, which loads perfectly and generates an empty building.
 
-**Nothing is blocked from loading.** The check tells you what is wrong and lets the pack
-run.
+**The check never blocks anything.** It tells you what is wrong and lets the pack run.
+
+On Minecraft 1.21 and newer, Minecraft itself is stricter. A field of the wrong type, like
+that monorail list, stops the server at startup, with the file named. Edit one of those while
+the game is running and `/reload` warns you before you restart into it.
 
 ## Ask why a chunk generated the way it did
 
@@ -234,8 +233,11 @@ turning one on changes what a seed generates, and each is switched separately in
 
 - A `belowpart` condition that checks the part below it, as its name says
 - A `streetblocks.parts.full` option that can actually be selected. Measured on the same
-  pack and seed: the `full` shape draws **nothing** with the fix off and **1,504
+  pack and seed: the `full` shape draws **nothing** with the fix off and **760
   blocks** with it on
+
+On older Lost Cities there can be nothing to fix: the `full` street fix does nothing before
+8.3.0, and the `belowpart` fix does nothing before 8.2.6. The log says so at startup.
 
 Three more are on by default and touch only the Lost Cities menus, so they cannot change
 a world. Pressing Customize after having played a world no longer crashes the game.

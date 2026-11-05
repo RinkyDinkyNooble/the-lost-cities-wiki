@@ -21,7 +21,7 @@ Depth on the parts you hit while authoring: what a value does rather than what a
 ## The DevTool
 
 `mod/` holds **The Lost Cities - DevTool**, a companion mod that implements what this
-wiki found. `neoforge/` is its port to NeoForge 1.21, 1.21.1 and 1.21.11, not yet released. It reports which building caused a generation error, checks datapack files
+wiki found. `neoforge/` builds the same mod for NeoForge on Minecraft 1.21, 1.21.1 and 1.21.11. It reports which building caused a generation error, checks datapack files
 as they load and names the file and line, and accepts comments and `.json5` in Lost
 Cities assets. It adds nothing to the world.
 
@@ -36,9 +36,15 @@ command is documented on
 Two optional fixes, both off by default, correct bugs traced here: `belowpart` reading
 the wrong part, and the `full` street shape never being selected.
 
-Built for Minecraft 1.20.1, in two files: one for Lost Cities 7.4.12 and one for 7.5.1
-through 7.5.6. See [mod/README.md](mod/README.md) for every setting, the evidence behind
-it, and why the two lines cannot share a jar.
+| Minecraft | Loader | Lost Cities |
+|---|---|---|
+| 1.21.11 | NeoForge | 9.4.0 to 9.5.6 |
+| 1.21, 1.21.1 | NeoForge | 8.0.0 to 8.4.6 |
+| 1.20.1 | Forge | 7.5.1 to 7.5.6, and 7.4.12 in its own older file |
+
+See [mod/README.md](mod/README.md) for every setting, the evidence behind it, and why the
+Forge lines cannot share a jar, and [neoforge/README.md](neoforge/README.md) for the NeoForge
+builds.
 
 Every claim carries one of three labels, and every page says which:
 

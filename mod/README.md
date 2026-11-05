@@ -9,6 +9,9 @@ world it touched loadable by vanilla Lost Cities.
 
 ## Requirements
 
+This is the Forge build. The NeoForge builds, for Minecraft 1.21, 1.21.1 and 1.21.11, are in
+[../neoforge](../neoforge/README.md).
+
 | | |
 |---|---|
 | Minecraft | 1.20.1 |

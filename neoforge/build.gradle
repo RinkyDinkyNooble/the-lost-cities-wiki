@@ -86,7 +86,11 @@ subprojects {
             compileClasspath += sourceSets.main.output
             runtimeClasspath += sourceSets.main.output
         }
+        // Holds nothing. A run needs a source set, and this one puts no mod on its classpath.
+        joinClient {
+        }
     }
+    neoForge.addModdingDependenciesTo(sourceSets.joinClient)
     neoForge.addModdingDependenciesTo(sourceSets.verify)
     dependencies {
         verifyCompileOnly files(rootProject.file("../testrig/downloads/${lostcities_compile_jar}"))
@@ -101,6 +105,15 @@ subprojects {
                 client()
                 sourceSet = sourceSets.verify
                 gameDirectory = project.file(project.findProperty('verify_dir') ?: 'run')
+            }
+            // A client without this mod, connecting to a server that has it.
+            joinClient {
+                client()
+                sourceSet = sourceSets.joinClient
+                loadedMods = []
+                gameDirectory = project.file('run-join')
+                programArguments.addAll('--quickPlayMultiplayer',
+                        "localhost:${project.findProperty('join_port') ?: 25565}".toString())
             }
         }
     }
