@@ -266,7 +266,7 @@ def cmd_install(manifest, args):
         print(f"unknown version {version}. Try: python testrig/rig.py list")
         return 2
     v = manifest["versions"][version]
-    key = v["server"]
+    key = os.environ.get("LCRIG_SERVER") or v["server"]
     server = manifest["servers"][key]
     root = server_dir(key)
 
@@ -747,10 +747,8 @@ def await_loaded(con, dimension, x1, z1, x2, z2, timeout=60):
     """Wait until every chunk of a box of block coordinates is loaded.
 
     From Minecraft 1.21 `/forceload add` answers before the chunks are there, so a
-    `/clone` straight after it copies nothing and says so only in its reply. Stopping
-    the server at that moment can also hang it for good: NeoForge 21.0.167 with no mods
-    at all did so 2 times in 10, because vanilla's shutdown loop waits on a chunk whose
-    load was still under way.
+    `/clone` straight after it copies nothing and says so only in its reply. The stop
+    hang described in rcon.py is the same moment, seen from the other end.
     """
     deadline = time.time() + timeout
     for cx in range(x1 >> 4, (x2 >> 4) + 1):

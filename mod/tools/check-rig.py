@@ -80,7 +80,7 @@ if checks not in MANIFEST["versions"]:
     fail("versions.json names %r under checks, which is not a version it knows"
          % checks)
 else:
-    key = MANIFEST["versions"][checks]["server"]
+    key = rig._SERVER_KEY
     args = os.path.join(getattr(rig, "SERVER", ""), "libraries",
                         MANIFEST["servers"][key]["loader_dir"], "win_args.txt")
     print("  checks %s on %s, SERVER %s" % (checks, key, getattr(rig, "SERVER", None)))
@@ -93,7 +93,7 @@ else:
 # ------------------------------------------------------- 3. its own Lost Cities
 
 print("\n3. an install puts the checks' Lost Cities jar in place")
-SERVER = "testrig/servers/" + MANIFEST["versions"][checks]["server"]
+SERVER = rig.SERVER
 MODS = os.path.join(SERVER, "mods")
 WANT = MANIFEST["versions"][checks]["mod_jar"]
 OTHER = next((v["mod_jar"] for name, v in MANIFEST["versions"].items()

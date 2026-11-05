@@ -70,7 +70,7 @@ an older Lost Cities, `/lcdev workshop go` says the reference is newer than the 
 
 | Fault | Where | Evidence |
 |---|---|---|
-| `stop` never returns, because the shutdown loop waits on a chunk being re-forced while it unloads | NeoForge 21.0.167 | 2 of 10 runs with no mods at all. 0 of 3 on 21.11.45. The rig waits 5 seconds before every `stop` |
+| `stop` never returns, because the shutdown loop waits on a chunk being re-forced while it unloads | NeoForge 21.0.167 and 21.1.253 | With no mods and the chunk re-forced 0.1 seconds after its ticket went: 3 of 3 on 21.0.167, 6 of 6 on 21.1.253, 0 of 3 on 21.11.45. Rare in play, since it takes a forced chunk at the moment of a stop. The rig waits 5 seconds before every `stop` |
 | `Error generating chunk`, `Index -1 out of bounds for length 16` | Lost Cities 8.3.0 to 8.3.2 | 4 of 4 worlds on 8.3.2 with no DevTool. Gone in 8.3.3 |
 | A config left by a newer Lost Cities stops an older one starting, as `Bad landscape type: cavernspheres` | Lost Cities 8.2.2 | Clearing `config/lostcities` cures it |
 
@@ -112,7 +112,11 @@ LCRIG_CHECKS=9.5.6 python mod/tools/check-export.py
 `LCRIG_SERVER` runs on another install, which is how the bundled jar runs on 1.21.1:
 
 ```bash
-LCRIG_CHECKS=8.4.6 LCRIG_SERVER=neoforge-21.1.253 python mod/tools/check-neoforge-boot.py 8.4.6
+LCRIG_SERVER=neoforge-21.1.253 python testrig/rig.py install 8.4.6 --accept-eula
+```
+
+```bash
+LCRIG_SERVER=neoforge-21.1.253 python mod/tools/check-neoforge-boot.py 8.4.6
 ```
 
 Clear `testrig/servers/<server>/config` when moving to an older Lost Cities.

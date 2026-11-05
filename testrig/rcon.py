@@ -12,9 +12,10 @@ SERVERDATA_AUTH = 3
 SERVERDATA_EXECCOMMAND = 2
 SERVERDATA_RESPONSE_VALUE = 0
 
-# How long a chunk load gets to finish before a stop. On NeoForge 21.0.167, with no mods
-# at all, a stop while a chunk is being re-forced as it unloads never returns: vanilla's
-# shutdown loop waits on a generation count that nothing will release. 21.11.45 does not.
+# How long a chunk load gets to finish before a stop. On NeoForge 21.0.167 and 21.1.253,
+# with no mods at all, a stop while a chunk is being re-forced as it unloads never returns:
+# vanilla's shutdown loop waits on a generation count that nothing will release. 21.11.45
+# does not.
 STOP_SETTLE_SECONDS = 5
 
 
