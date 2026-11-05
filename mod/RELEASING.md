@@ -47,7 +47,7 @@ unzip -l build/libs/lostcities_devtool-*.jar
 - [ ] No `mcjty/` entries
 - [ ] `META-INF/mods.toml`, `logo.png`, `LICENSE_lostcities_devtool.txt` present
 - [ ] `lostcities_devtool.mixins.json` and `.refmap.json` present
-- [ ] Size in the expected range, currently around 370 KB
+- [ ] Size in the expected range, currently around 400 KB
 - [ ] `unzip -p build/libs/*.jar META-INF/mods.toml | grep version` shows the new number
 
 ## 4. Test the jar you will ship
@@ -222,22 +222,16 @@ cd ../..
 ```bash
 git add -A
 git commit
-git tag mod-v<version>
+git tag v<version>
 ```
 
-The commit and the tag stay local at this point. Publishing is step 8, and the order
-there matters: the wiki links to the release by tag, so pushing the docs before the
-release exists leaves four broken links on the live site.
+The commit and the tag stay local at this point. Publishing is step 8.
 
 ## 8. Publish
 
 - [ ] CurseForge file upload, changelog from `changelog-<version>.md`
 - [ ] CurseForge: The Lost Cities set as a **required dependency** in the dependency
       field, not only in the description text
-- [ ] Update the release link in `docs/tooling/commands.md`,
-      `docs/tooling/lcdev.md`, `docs/troubleshooting/known-issues.md` and
-      `docs/troubleshooting/errors.md`. All four point at a tag, so they 404 between
-      the docs being pushed and the release existing: create the release first
 
 Not Modrinth. Its content rules restrict work made with AI assistance, including
 icons.
@@ -246,8 +240,8 @@ icons.
 
 ```
 lostcities_devtool-<minecraft>-<version>.jar
-lostcities_devtool-<loader>-<minecraft>-<version>.jar   once a second loader exists
 ```
 
-Tags follow: `mod-v<version>`, or `mod-<loader>-<minecraft>-v<version>` once one
-Minecraft version is built for two loaders.
+`<minecraft>` names the span a jar covers, as in `1.21-1.21.1`. The loader stays out of the
+name because no Minecraft version is built for two loaders. Tags are `v<version>`, one per
+jar. The `1.x`, `mod-v*` and `v3.0.0-1.20.1-7.4.12` tags are older and stay as they are.

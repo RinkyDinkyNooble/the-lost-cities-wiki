@@ -603,6 +603,25 @@ profile key written in the wrong section is not an error and is not reported, it
 simply never read, and the setting silently does nothing. `cityChance` lives in
 `cities`, not in `lostcity`.
 
+## What differs by version
+
+The commands are the same in every file. On NeoForge, three things depend on the Lost Cities version:
+
+| What | Applies on | On older versions |
+|---|---|---|
+| `fixBelowPart` | 8.2.6 and newer, all 9.x | No `belowPart` field exists, so there is no test to repair. The setting does nothing, and the log says so at startup |
+| `fixFullStreetShape` | 8.3.0 and newer, all 9.x | The older street roll has no such bug. The setting does nothing, and the log says so at startup |
+| Exact floor count on export | All | Before 8.3.0 there is no `overrideFloors`, so an export pins the count with `minfloors: F, maxfloors: F-1`, and an import reads it back |
+
+The shipped catalogue and key reference describe 8.4.6 and 9.5.6. On an older Lost Cities, `/lcdev workshop go` says the reference is newer than the game.
+
+Two things depend on the Minecraft version:
+
+| What | 1.20.1 | 1.21 and later |
+|---|---|---|
+| A wrong-typed field in an asset | Reads as absent, and the file loads | The server stops at startup and names the file. Covers a monorail part written as a list, a word under `top` or `floor`, a number under `top`, and a boolean under `floor` |
+| What the load-time asset check says about one | That the field is ignored | That it stops the next start. It also flags `top: 1`, which 1.20.1 accepted. Lost Cities reads assets only at startup, so an edit shows up on `/reload` as a warning about the next restart |
+
 ## See also
 
 - [Licences in a Pack](licences.md), where the file goes and what an import and an export do with it

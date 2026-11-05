@@ -21,9 +21,10 @@ Depth on the parts you hit while authoring: what a value does rather than what a
 ## The DevTool
 
 `mod/` holds **The Lost Cities - DevTool**, a companion mod that implements what this
-wiki found. `neoforge/` builds the same mod for NeoForge on Minecraft 1.21, 1.21.1 and 1.21.11. It reports which building caused a generation error, checks datapack files
+wiki found. It reports which building caused a generation error, checks datapack files
 as they load and names the file and line, and accepts comments and `.json5` in Lost
-Cities assets. It adds nothing to the world.
+Cities assets. It adds nothing to the world. `neoforge/` builds the same mod for NeoForge
+on Minecraft 1.21, 1.21.1 and 1.21.11.
 
 It also builds packs. A workshop dimension lays out a plot for every shape a pack can
 hold, `/lcdev export` compiles what you built into a datapack and the profile beside

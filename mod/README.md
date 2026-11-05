@@ -21,8 +21,8 @@ This is the Forge build. The NeoForge builds, for Minecraft 1.21, 1.21.1 and 1.2
 The Lost Cities version range is deliberately narrow. A mixin is bound to the shape
 of the code it patches, so each target version needs its own verification pass.
 
-**This branch targets the 7.5 line.** `main` targets 7.4.12 and the two ship as
-separate files. Nine of the eleven mixins are identical between the lines; the two
+**This folder targets the 7.5 line.** 7.4.12 shipped as a separate file and is frozen
+at tag `v3.0.0-1.20.1-7.4.12`. Nine of the eleven mixins are identical between the lines; the two
 that are not attach to code 7.5 moved into a chunk neighbourhood locking wrapper,
 and no single annotation matches both shapes. The shipped key reference is generated
 from the target jar, and the lines do not declare the same keys: 131 profile keys on
