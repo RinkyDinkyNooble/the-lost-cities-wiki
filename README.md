@@ -43,6 +43,8 @@ the wrong part, and the `full` street shape never being selected.
 | 1.21, 1.21.1 | NeoForge | 8.0.0 to 8.4.6 |
 | 1.20.1 | Forge | 7.5.1 to 7.5.6, and 7.4.12 in its own older file |
 
+Download it from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool).
+
 See [mod/README.md](mod/README.md) for every setting, the evidence behind it, and why the
 Forge lines cannot share a jar, and [neoforge/README.md](neoforge/README.md) for the NeoForge
 builds.

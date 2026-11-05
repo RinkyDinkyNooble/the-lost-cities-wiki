@@ -3,7 +3,7 @@
 Every `/lcdev` command, what each argument means, and what it does to your world.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    `/lcdev` comes from [The Lost Cities - DevTool](https://github.com/RinkyDinkyNooble/the-lost-cities-wiki/releases/latest), described here as of **3.1.2-7.5** and **3.2.0**. `3.1.2-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands are the same in all three. 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    `/lcdev` comes from [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool), described here as of **3.1.2-7.5** and **3.2.0**. `3.1.2-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands are the same in all three. 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 

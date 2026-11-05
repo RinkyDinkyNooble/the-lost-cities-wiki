@@ -132,7 +132,7 @@ every version this wiki covers. [code review](../examples/claim-tests.md#key-1){
 
     **The earliest errors in the file are the useful ones**, since they still carry their traces. <!-- noclaim -->
 
-    [The Lost Cities - DevTool](https://github.com/RinkyDinkyNooble/the-lost-cities-wiki/releases/latest)
+    [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool)
     names the building and its chunk at the throw, where both are still known, so the
     volume stops mattering. <!-- noclaim -->
 

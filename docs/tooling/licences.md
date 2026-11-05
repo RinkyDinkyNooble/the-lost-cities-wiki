@@ -1,7 +1,7 @@
 # Licences in a Pack
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    Lost Cities reads no licence file and has no opinion about one. Everything here is a convention [The Lost Cities - DevTool](https://github.com/RinkyDinkyNooble/the-lost-cities-wiki/releases/latest) follows, described as of **3.0.0**. Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips, for the same reason [The DevTool Commands](lcdev.md) carries none.
+    Lost Cities reads no licence file and has no opinion about one. Everything here is a convention [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) follows, described as of **3.0.0**. Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips, for the same reason [The DevTool Commands](lcdev.md) carries none.
 
 !!! tip "TL;DR"
     Terms go in `data/<namespace>/lostcities/license.txt`, spelled exactly that way. An import reads it and reports what it found. An export carries what it found into the pack it compiles, one heading per namespace. A namespace that states nothing is reported as **nothing found**, which is not a finding of all rights reserved.
