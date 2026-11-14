@@ -35,6 +35,53 @@ public final class FaultReport {
     private FaultReport() {
     }
 
+    /**
+     * One generation fault, kept for a caller that asks afterwards.
+     *
+     * @param fault  its type and message on one line
+     * @param detail the same and every cause under it, as the log has them
+     */
+    public record Fault(int chunkX, int chunkZ, String fault, List<String> detail) {
+    }
+
+    /** How many are kept. A broken pack faults once a chunk, so the oldest go. */
+    private static final int KEPT = 200;
+    private static final List<Fault> RECENT = new ArrayList<>();
+    private static int total;
+
+    /**
+     * Keep a fault, whether or not the detailed report is switched on.
+     *
+     * <p>The log is where a person finds a fault. A program that asked for a city
+     * to be generated needs to be told what went wrong in that call, and reading
+     * the log back for it means guessing which lines are its own.
+     *
+     * <p>Synchronised because generation runs off the server thread.
+     */
+    public static synchronized void remember(int chunkX, int chunkZ, Throwable fault) {
+        List<String> detail = new ArrayList<>();
+        describeFault(detail, fault);
+        String first = detail.isEmpty() ? "" : detail.get(0);
+        if (RECENT.size() == KEPT) {
+            RECENT.remove(0);
+        }
+        RECENT.add(new Fault(chunkX, chunkZ,
+                first.startsWith("fault: ") ? first.substring(7) : first,
+                List.copyOf(detail)));
+        total++;
+    }
+
+    /** How many faults have been remembered since the server started. */
+    public static synchronized int count() {
+        return total;
+    }
+
+    /** The faults remembered after {@link #count} gave {@code count}, oldest first. */
+    public static synchronized List<Fault> since(int count) {
+        int wanted = Math.min(Math.max(0, total - count), RECENT.size());
+        return List.copyOf(RECENT.subList(RECENT.size() - wanted, RECENT.size()));
+    }
+
     public static void log(int chunkX, int chunkZ, IDimensionInfo provider, Throwable fault) {
         List<String> lines = new ArrayList<>();
         lines.add("chunk " + chunkX + "," + chunkZ);

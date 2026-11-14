@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""Drive a Lost Cities DevTool server from a command line.
+
+    python lcdev.py --server <server folder> <verb> ...
+
+    cmd <command ...>          run a command and print its JSON reply
+    at <plot> <command ...>    the same, on a named workshop plot
+    start | stop | status      the server itself
+    install <pack>             put an exported pack where the next start generates it
+    uninstall                  take it out again and put the Lost Cities config back
+    verify <pack> [radius]     install, restart, and report what generated
+
+For a program, not a person: every verb prints one JSON object on standard output
+and exits 0 when it worked and 1 when it did not.
+
+One file and no dependencies, so it can be copied beside a server on its own. The
+server needs RCON on (`enable-rcon=true` and a password in `server.properties`),
+which is where the port and password are read from.
+
+`--server` can be left off when `LCDEV_SERVER` is set, and `--java` when Java 17
+is the `java` on the path or `LCDEV_JAVA` names it.
+
+Why a restart is a verb here and not a command in the game: Lost Cities reads its
+buildings when the server starts and never again, so a pack exported a moment ago
+generates nothing until the next start.
+"""
+import glob
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+TEST_DIMENSION = "lostcities:lostcity"
+START_SECONDS = 300
+STOP_SECONDS = 180
+
+
+class Refused(Exception):
+    """Something this could not do, said in a sentence."""
+
+
+# ----------------------------------------------------------------------- rcon
+
+class Rcon:
+    """A Source RCON client that reads a long reply to its end.
+
+    The server sends a long reply 4096 characters to a packet and marks the last
+    one in no way. So after a first packet that is full, a second request is sent
+    that the server answers at once, and reading stops at that answer.
+    """
+
+    def __init__(self, port, password, timeout=600.0):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        self.sock.settimeout(timeout)
+        self.timeout = timeout
+        self.id = 0
+        sent = self.send(3, password)
+        while True:
+            pid, kind, _ = self.recv()
+            if kind == 2 or pid == -1:
+                break
+        if pid != sent:
+            raise Refused("the server refused the RCON password")
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def send(self, kind, body):
+        self.id += 1
+        payload = struct.pack("<ii", self.id, kind) + body.encode("utf8") + b"\x00\x00"
+        self.sock.sendall(struct.pack("<i", len(payload)) + payload)
+        return self.id
+
+    def recv(self):
+        (length,) = struct.unpack("<i", self.exactly(4))
+        payload = self.exactly(length)
+        pid, kind = struct.unpack("<ii", payload[:8])
+        return pid, kind, payload[8:-2].decode("utf8", "replace")
+
+    def exactly(self, n):
+        out = b""
+        while len(out) < n:
+            chunk = self.sock.recv(n - len(out))
+            if not chunk:
+                raise Refused("the server closed the RCON connection")
+            out += chunk
+        return out
+
+    def command(self, text):
+        if len(text.encode("utf8")) > 1400:
+            raise Refused("a command over RCON is at most 1400 bytes, and this is %d. "
+                          "Put the commands in a file and run it with /lcdev script"
+                          % len(text.encode("utf8")))
+        self.send(2, text)
+        _, _, body = self.recv()
+        if len(body.encode("utf-16-le")) // 2 < 4096:
+            return body.strip()
+        marker = self.send(100, "")
+        self.sock.settimeout(10)
+        try:
+            while True:
+                pid, _, chunk = self.recv()
+                if pid == marker:
+                    break
+                body += chunk
+        except socket.timeout:
+            pass
+        finally:
+            self.sock.settimeout(self.timeout)
+        return body.strip()
+
+
+# --------------------------------------------------------------------- server
+
+class Server:
+    def __init__(self, folder, java):
+        self.folder = os.path.abspath(folder)
+        self.java = java
+        if not os.path.isfile(os.path.join(self.folder, "server.properties")):
+            raise Refused("no server.properties in %s. Name the server's folder with "
+                          "--server or LCDEV_SERVER" % self.folder)
+        self.properties = {}
+        for line in open(os.path.join(self.folder, "server.properties"),
+                         encoding="utf-8", errors="replace"):
+            if "=" in line and not line.startswith("#"):
+                key, value = line.rstrip("\n").split("=", 1)
+                self.properties[key.strip()] = value.strip()
+        if self.properties.get("enable-rcon") != "true" or not self.properties.get(
+                "rcon.password"):
+            raise Refused("RCON is off. Set enable-rcon=true and rcon.password in "
+                          "server.properties, then start the server")
+        self.port = int(self.properties.get("rcon.port", "25575"))
+        self.world = os.path.join(self.folder, self.properties.get("level-name",
+                                                                    "world"))
+        self.config = os.path.join(self.folder, "config")
+        self.exports = os.path.join(self.config, "lostcitiesdevtool", "exports")
+
+    def connect(self):
+        return Rcon(self.port, self.properties["rcon.password"])
+
+    def running(self):
+        try:
+            self.connect().close()
+            return True
+        except (OSError, Refused):
+            return False
+
+    def run(self, command):
+        """One command under `lcdev json`, as the object it answers with."""
+        con = self.connect()
+        try:
+            raw = con.command("lcdev json " + command)
+        finally:
+            con.close()
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise Refused("the server did not answer in JSON, so the DevTool on it "
+                          "is missing or older than `lcdev json`: %s" % raw[:200])
+
+    def start(self):
+        if self.running():
+            return {"ok": True, "started": False, "running": True}
+        if self.locked():
+            raise Refused("a server holds this world and does not answer RCON, so "
+                          "it is still starting or stopping. Try again in a moment")
+        args = sorted(glob.glob(os.path.join(
+            self.folder, "libraries", "net", "minecraftforge", "forge", "*",
+            "win_args.txt" if os.name == "nt" else "unix_args.txt")))
+        if not args:
+            raise Refused("no Forge launch arguments under libraries/ in %s, so this "
+                          "is not an installed Forge server" % self.folder)
+        os.makedirs(os.path.join(self.folder, "logs"), exist_ok=True)
+        log = open(os.path.join(self.folder, "logs", "lcdev-console.log"), "w",
+                   encoding="utf-8")
+        flags = 0
+        if os.name == "nt":
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        try:
+            proc = subprocess.Popen(
+                [self.java, "@user_jvm_args.txt",
+                 "@" + os.path.relpath(args[-1], self.folder), "nogui"],
+                cwd=self.folder, stdin=subprocess.DEVNULL, stdout=log,
+                stderr=subprocess.STDOUT, creationflags=flags)
+        except OSError as e:
+            raise Refused("could not run %s: %s. Name a Java 17 with --java or "
+                          "LCDEV_JAVA" % (self.java, e))
+        deadline = time.time() + START_SECONDS
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                raise Refused("the server stopped while starting, exit code %s. Its "
+                              "output is in logs/lcdev-console.log" % proc.returncode)
+            if self.running():
+                return {"ok": True, "started": True, "running": True,
+                        "seconds": round(START_SECONDS - (deadline - time.time()))}
+            time.sleep(2)
+        raise Refused("the server did not answer RCON within %d seconds. Its output "
+                      "is in logs/lcdev-console.log" % START_SECONDS)
+
+    def stop(self):
+        if not self.running():
+            return {"ok": True, "stopped": False, "running": False}
+        con = self.connect()
+        try:
+            time.sleep(5)   # a stop during a chunk load can hang the shutdown
+            con.send(2, "stop")
+        finally:
+            con.close()
+        deadline = time.time() + STOP_SECONDS
+        while time.time() < deadline:
+            if not self.running() and not self.locked():
+                return {"ok": True, "stopped": True, "running": False}
+            time.sleep(2)
+        raise Refused("the server did not stop within %d seconds" % STOP_SECONDS)
+
+    def locked(self):
+        """Whether a server still holds the world.
+
+        RCON stops answering well before a server has finished saving and exited,
+        and a second server started in that gap finds the world locked and dies.
+        The lock the game itself takes on `session.lock` is the one sign that is
+        true until the process is gone, so this tries to take it and lets go.
+        """
+        lock = os.path.join(self.world, "session.lock")
+        if not os.path.isfile(lock):
+            return False
+        try:
+            with open(lock, "r+b") as held:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+                    msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.lockf(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.lockf(held, fcntl.LOCK_UN)
+            return False
+        except OSError:
+            return True
+
+    # ----------------------------------------------------------- install a pack
+
+    def install(self, pack):
+        """Make the next start generate `pack` in the test dimension.
+
+        Three things, each of which Lost Cities needs and none of which a running
+        server can be given: the pack among the world's datapacks, its profile
+        among the profiles, and the test dimension pointed at that profile. The
+        test city generated before is moved aside, since chunks that already exist
+        are never generated again.
+        """
+        if self.running() or self.locked():
+            raise Refused("the server is running. Stop it first: a pack is read "
+                          "when the server starts")
+        source = os.path.join(self.exports, pack)
+        profile = os.path.join(source, "profile", pack + ".json")
+        if not os.path.isdir(os.path.join(source, "data")):
+            raise Refused("no exported pack at %s. /lcdev export %s writes one"
+                          % (source, pack))
+        if not os.path.isfile(profile):
+            raise Refused("the pack has no profile at %s. A pack exported with "
+                          "`plot` is a fragment and generates nothing alone"
+                          % profile)
+        target = os.path.join(self.world, "datapacks", pack)
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        os.makedirs(target)
+        shutil.copytree(os.path.join(source, "data"), os.path.join(target, "data"))
+        shutil.copy(os.path.join(source, "pack.mcmeta"), target)
+
+        lost = os.path.join(self.config, "lostcities")
+        os.makedirs(os.path.join(lost, "profiles"), exist_ok=True)
+        shutil.copy(profile, os.path.join(lost, "profiles"))
+        toml = os.path.join(lost, "common.toml")
+        kept = toml + ".lcdev-backup"
+        if not os.path.exists(kept):
+            if os.path.isfile(toml):
+                shutil.copy(toml, kept)
+            else:
+                open(kept, "w").close()
+        write_mapping(toml, '%s=%s' % (TEST_DIMENSION, pack))
+
+        moved = None
+        city = os.path.join(self.world, "dimensions", *TEST_DIMENSION.split(":"))
+        if os.path.isdir(city):
+            moved = city + ".lcdev-old"
+            if os.path.isdir(moved):
+                shutil.rmtree(moved)
+            os.rename(city, moved)
+        namespaces = sorted(n for n in os.listdir(os.path.join(source, "data"))
+                            if os.path.isdir(os.path.join(source, "data", n,
+                                                          "lostcities")))
+        return {"ok": True, "pack": pack, "datapack": target,
+                "dimension": TEST_DIMENSION, "namespaces": namespaces,
+                "oldCityMovedTo": moved}
+
+    def uninstall(self):
+        if self.running() or self.locked():
+            raise Refused("the server is running. Stop it first")
+        lost = os.path.join(self.config, "lostcities")
+        toml = os.path.join(lost, "common.toml")
+        kept = toml + ".lcdev-backup"
+        if not os.path.exists(kept):
+            return {"ok": True, "restored": False}
+        if os.path.getsize(kept) == 0:
+            if os.path.isfile(toml):
+                os.remove(toml)
+        else:
+            shutil.copy(kept, toml)
+        os.remove(kept)
+        return {"ok": True, "restored": True}
+
+
+def write_mapping(toml, mapping):
+    """Set `dimensionsWithProfiles` under `[profiles]`, leaving every other line."""
+    line = '\tdimensionsWithProfiles = ["%s"]' % mapping
+    lines = open(toml, encoding="utf-8").read().split("\n") if os.path.isfile(
+        toml) else []
+    for i, existing in enumerate(lines):
+        if existing.strip().startswith("dimensionsWithProfiles"):
+            lines[i] = line
+            break
+    else:
+        for i, existing in enumerate(lines):
+            if existing.strip() == "[profiles]":
+                lines.insert(i + 1, line)
+                break
+        else:
+            lines += ["[profiles]", line]
+    with open(toml, "w", encoding="utf-8", newline="\n") as out:
+        out.write("\n".join(lines).rstrip("\n") + "\n")
+
+
+# ----------------------------------------------------------------------- verbs
+
+def main(argv):
+    args = list(argv)
+    server = os.environ.get("LCDEV_SERVER")
+    java = os.environ.get("LCDEV_JAVA", "java")
+    while args and args[0] in ("--server", "--java"):
+        if len(args) < 2:
+            raise Refused("%s takes a value" % args[0])
+        if args[0] == "--server":
+            server = args[1]
+        else:
+            java = args[1]
+        args = args[2:]
+    if not args:
+        raise Refused("no verb. One of: cmd, at, start, stop, status, install, "
+                      "uninstall, verify")
+    if not server:
+        raise Refused("no server. Name its folder with --server or LCDEV_SERVER")
+    verb, rest = args[0], args[1:]
+    s = Server(server, java)
+
+    if verb == "cmd" and rest:
+        return s.run(" ".join(rest))
+    if verb == "at" and len(rest) >= 2:
+        return s.run("lcdev at %s %s" % (rest[0], " ".join(rest[1:])))
+    if verb == "status":
+        return {"ok": True, "running": s.running()}
+    if verb == "start":
+        return s.start()
+    if verb == "stop":
+        return s.stop()
+    if verb == "install" and len(rest) == 1:
+        return s.install(rest[0])
+    if verb == "uninstall":
+        return s.uninstall()
+    if verb == "verify" and rest:
+        s.stop()
+        installed = s.install(rest[0])
+        s.start()
+        radius = rest[1] if len(rest) > 1 else "8"
+        reply = s.run("execute in %s run lcdev verify %s %s" % (
+            TEST_DIMENSION, radius, " ".join(installed["namespaces"])))
+        reply["installed"] = installed
+        return reply
+    raise Refused("`%s` with %d arguments is not a verb this has. Run it with no "
+                  "arguments for the list" % (verb, len(rest)))
+
+
+if __name__ == "__main__":
+    try:
+        answer = main(sys.argv[1:])
+    except Refused as e:
+        answer = {"ok": False, "failures": [{"subject": str(e)}]}
+    except OSError as e:
+        answer = {"ok": False, "failures": [{"subject": "%s: %s" % (
+            type(e).__name__, e)}]}
+    sys.stdout.write(json.dumps(answer) + "\n")
+    raise SystemExit(0 if answer.get("ok") else 1)

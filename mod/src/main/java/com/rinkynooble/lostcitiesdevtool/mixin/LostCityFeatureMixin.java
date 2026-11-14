@@ -79,6 +79,7 @@ public abstract class LostCityFeatureMixin {
                             + "IILmcjty/lostcities/worldgen/IDimensionInfo;)V"))
     private static void lostcitiesdevtool$report(int chunkX, int chunkZ, IDimensionInfo provider) {
         Throwable fault = LastFault.take();
+        FaultReport.remember(chunkX, chunkZ, fault);
 
         if (!Config.detailedFaultReports()) {
             ErrorLogger.logChunkInfo(chunkX, chunkZ, provider);

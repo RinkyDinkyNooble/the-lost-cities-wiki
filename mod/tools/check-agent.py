@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""The whole loop a program runs, through `agent/lcdev.py` and nothing else.
+
+    python mod/tools/check-agent.py
+
+Needs the wiki's test rig, the same way the other server checks do.
+
+Every step below is the driver's own command line, started as a separate process
+the way a program would start it, and judged by what it prints and its exit code.
+The server is started and stopped by the driver too. What it asserts:
+
+  1. **`start`, `status` and `stop` manage the server**, and each says what it did.
+
+  2. **`cmd` and `at` answer with the reply as JSON**, exit 0 when the command
+     worked and 1 when it did not.
+
+  3. **`/lcdev profile set` puts a key in the pack's profile**, refuses a key Lost
+     Cities does not have and a value that is not the key's type, and the export
+     files the key under its own section.
+
+  4. **`verify` goes from an exported pack to a generated city in one call**: it
+     installs the pack, restarts, and reports each building chosen, with a sample
+     that was generated and holds the building's own block, and no faults. A
+     multibuilding is reported whole, across its chunks, and a building no city
+     style names is listed as never chosen.
+
+  5. **The box `verify` hands back can be looked at**, and holds that block.
+
+  6. **A pack that faults when generated is reported as faulting**, with the chunk
+     and the reason, and `verify` exits 1.
+
+  7. **`uninstall` puts the Lost Cities config back** byte for byte.
+
+  8. **A command too long for RCON is refused**, not sent.
+"""
+import atexit
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, "testrig")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+import rig  # noqa: E402
+from rig import fail, failures  # noqa: E402
+
+SERVER = rig.SERVER
+JAR = rig.jar()
+DRIVER = os.path.join("agent", "lcdev.py")
+WORLD = os.path.join(SERVER, "world")
+CONFIG = os.path.join(SERVER, "config", "lostcitiesdevtool")
+LC_CONFIG = os.path.join(SERVER, "config", "lostcities")
+KEPT_CONFIG = LC_CONFIG + ".kept"
+PACK = "agentpack"
+NS = "agentns"
+CITY = "lostcities:lostcity"
+TOWER = "building/1x1/0"
+ORPHAN = "building/1x1/1"
+HALL = "multibuilding/2x1/0"
+STREET = "street/all/0"
+
+
+def lcdev(*args, timeout=900):
+    """Run the driver. Returns (exit code, what it printed as an object)."""
+    done = subprocess.run([sys.executable, DRIVER, "--server", SERVER, "--java",
+                           rig.java(), *args], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
+    try:
+        return done.returncode, json.loads(done.stdout)
+    except ValueError:
+        fail("`lcdev.py %s` did not print JSON: %r %r"
+             % (" ".join(args)[:60], done.stdout[:200], done.stderr[-300:]))
+        return done.returncode, {"ok": None, "data": {}, "failures": []}
+
+
+def cmd(*words):
+    return lcdev("cmd", *words)[1]
+
+
+def why(reply):
+    return " ".join("%s %s %s" % (f.get("subject"), f.get("where"), f.get("fix"))
+                    for f in reply.get("failures", []))
+
+
+# The Lost Cities config belongs to the rig, and `verify` rewrites it.
+if os.path.isdir(KEPT_CONFIG):
+    shutil.rmtree(KEPT_CONFIG)
+if os.path.isdir(LC_CONFIG):
+    shutil.copytree(LC_CONFIG, KEPT_CONFIG)
+
+
+def restore():
+    """Stop the server this started and put the rig back, whatever happened."""
+    try:
+        lcdev("stop", timeout=300)
+    except Exception as e:  # noqa: BLE001
+        print("could not stop the server: %r" % e)
+    jar = globals().get("dest")
+    if jar and os.path.isfile(jar):
+        os.remove(jar)
+    if os.path.isdir(KEPT_CONFIG):
+        if os.path.isdir(LC_CONFIG):
+            shutil.rmtree(LC_CONFIG)
+        shutil.move(KEPT_CONFIG, LC_CONFIG)
+        print("\nstopped the server, removed the jar and put the rig's Lost "
+              "Cities config back")
+
+
+atexit.register(restore)
+for path in (WORLD, os.path.join(CONFIG, "exports", PACK),
+             os.path.join(CONFIG, "schematics"), os.path.join(CONFIG, "scripts"),
+             os.path.join(CONFIG, "views")):
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+dest = rig.install(SERVER, JAR)
+os.makedirs(os.path.join(CONFIG, "schematics"))
+os.makedirs(os.path.join(CONFIG, "scripts"))
+# A tower nothing else in the game builds: gold walls round an emerald core.
+io.open(os.path.join(CONFIG, "schematics", "tower.json"), "w", encoding="utf-8",
+        newline="\n").write(json.dumps({
+            "palette": {"#": "minecraft:gold_block", "e": "minecraft:emerald_block"},
+            "layers": [["#" * 16] + ["#" + "." * 6 + "ee" + "." * 6 + "#"] * 14
+                       + ["#" * 16]] + [0] * 11,
+        }) + "\n")
+# A hall two chunks wide, in a block the tower does not use.
+io.open(os.path.join(CONFIG, "schematics", "hall.json"), "w", encoding="utf-8",
+        newline="\n").write(json.dumps({
+            "palette": {"#": "minecraft:lapis_block"},
+            "layers": [["#" * 32] + ["#" + "." * 30 + "#"] * 14 + ["#" * 32]]
+            + [0] * 11,
+        }) + "\n")
+io.open(os.path.join(CONFIG, "scripts", "road.txt"), "w", encoding="utf-8",
+        newline="\n").write("fill ~ ~ ~ ~15 ~ ~15 minecraft:stone_bricks\n")
+print("fresh world, jar installed: %s\n" % os.path.basename(JAR))
+
+# -------------------------------------------------------------------- 1
+print("1. start, status and stop")
+code, reply = lcdev("status")
+if reply.get("running") is not False:
+    fail("the fixture is wrong: a server was already running")
+code, reply = lcdev("start")
+print("   start: exit %d, %s" % (code, reply))
+if code != 0 or reply.get("started") is not True:
+    fail("the driver did not start the server")
+if lcdev("status")[1].get("running") is not True:
+    fail("status does not see the server the driver started")
+if lcdev("start")[1].get("started") is not False:
+    fail("a second start did not say the server was already running")
+
+# -------------------------------------------------------------------- 2
+print("2. cmd and at answer as JSON, with an exit code")
+cmd("lcdev workshop build")
+code, reply = lcdev("cmd", "lcdev", "workshop", "rows")
+print("   rows: exit %d, ok %s, %d rows" % (code, reply.get("ok"),
+                                            len(reply["data"].get("rows", []))))
+if code != 0 or reply.get("ok") is not True or not reply["data"].get("rows"):
+    fail("`cmd lcdev workshop rows` did not answer with the catalogue")
+code, reply = lcdev("at", TOWER, "lcdev", "workshop", "here")
+if code != 0 or reply["data"].get("plot", {}).get("id") != TOWER:
+    fail("`at` did not run the command on the plot it named")
+code, reply = lcdev("at", "building/1x1/99999", "lcdev", "plot", "get")
+print("   missing plot: exit %d, ok %s" % (code, reply.get("ok")))
+if code != 1 or reply.get("ok") is not False:
+    fail("a command that failed did not exit 1")
+
+# -------------------------------------------------------------------- 3
+print("3. profile set, and a pack built by command")
+# Refusals first, so that a build which wrongly takes one has it written over by
+# the right value below and the rest of the check still runs.
+for key, value, wants in (("railwaysEnabled", "yes", "true or false"),
+                          ("cityChance", "high", "a number"),
+                          ("highwayDistanceMask", "1.5", "a whole number")):
+    reply = cmd("lcdev profile set %s %s" % (key, value))
+    print("   %s %s: %s" % (key, value, why(reply)[:90]))
+    if reply.get("ok") is not False or wants not in why(reply):
+        fail("profile set %s %s was not refused for its type" % (key, value))
+for key, value in (("cityChance", "1.0"), ("buildingChance", "1.0"),
+                   ("highwayDistanceMask", "0"), ("railwaysEnabled", "false"),
+                   ("ruinChance", "0.0"), ("explosionChance", "0.0"),
+                   ("miniExplosionChance", "0.0"), ("generateLoot", "false")):
+    reply = cmd("lcdev profile set %s %s" % (key, value))
+    if reply.get("ok") is not True:
+        fail("profile set %s was refused: %s" % (key, why(reply)))
+reply = cmd("lcdev profile set citychance 1.0")
+if reply.get("ok") is not False or "not a profile key" not in why(reply):
+    fail("a key Lost Cities does not have was accepted into the profile")
+held = cmd("lcdev profile")["data"].get("profile", {})
+print("   profile: %s" % held)
+if held.get("cityChance") != 1.0 or held.get("railwaysEnabled") is not False \
+        or held.get("highwayDistanceMask") != 0 or len(held) != 8:
+    fail("the profile does not hold the eight keys as their own types")
+for words in ("lcdev plot set namespace " + NS, "lcdev plot set worldStyle main",
+              "lcdev plot set packName Agent test"):
+    lcdev("at", "core", words)
+reply = lcdev("at", TOWER, "lcdev schem place tower.json")[1]
+if reply.get("ok") is not True:
+    fail("the tower was not placed: %s" % why(reply))
+for words in ("lcdev plot set name tower", "lcdev plot set citystyles mycity",
+              "lcdev plot set factor 1.0"):
+    lcdev("at", TOWER, words)
+# A second building no city style names: in the pack, and never chosen.
+lcdev("at", ORPHAN, "lcdev schem place tower.json")
+for words in ("lcdev plot set name orphan", "lcdev plot set factor 1.0"):
+    lcdev("at", ORPHAN, words)
+# And a multibuilding, on a row that has no plots until it is grown.
+cmd("lcdev workshop grow multibuilding/2x1 1")
+reply = lcdev("at", HALL, "lcdev schem place hall.json")[1]
+print("   hall: placed %s, settings %s" % (reply["data"].get("placed"),
+                                           reply["data"].get("settings")))
+if reply.get("ok") is not True:
+    fail("the hall was not placed on a multibuilding plot: %s" % why(reply))
+for words in ("lcdev plot set name hall", "lcdev plot set citystyles mycity",
+              "lcdev plot set factor 1.0"):
+    lcdev("at", HALL, words)
+lcdev("at", STREET, "lcdev script road.txt")
+for words in ("lcdev plot set name road_all", "lcdev plot set height 6",
+              "lcdev plot set citystyles mycity"):
+    lcdev("at", STREET, words)
+reply = cmd("lcdev export %s -f" % PACK)
+print("   export: ok %s, buildings %s, parts %s, warnings %s" % (
+    reply.get("ok"), reply["data"].get("buildings"), reply["data"].get("parts"),
+    reply.get("warnings")))
+if reply.get("ok") is not True:
+    fail("the pack did not export: %s" % why(reply))
+profile = os.path.join(CONFIG, "exports", PACK, "profile", PACK + ".json")
+written = json.load(io.open(profile, encoding="utf-8")) if os.path.isfile(
+    profile) else {}
+print("   profile file sections: %s" % sorted(written))
+if written.get("cities", {}).get("cityChance") != 1.0 \
+        or written.get("explosions", {}).get("explosionChance") != 0.0:
+    fail("the exported profile does not carry the keys under their sections")
+
+# -------------------------------------------------------------------- 4
+print("4. verify: installed, restarted, generated")
+before = io.open(os.path.join(LC_CONFIG, "common.toml"), encoding="utf-8").read() \
+    if os.path.isfile(os.path.join(LC_CONFIG, "common.toml")) else None
+code, reply = lcdev("verify", PACK, "10")
+data = reply.get("data", {})
+ours = [b for b in data.get("buildings", []) if b.get("id") == NS + ":tower"]
+sample = ours[0]["samples"][0] if ours and ours[0].get("samples") else {}
+print("   verify: exit %d, ok %s, profile %s, %s city chunks, %s with a building"
+      % (code, reply.get("ok"), data.get("profile"), data.get("cityChunks"),
+         data.get("buildingChunks")))
+print("   tower: %s chunks, sample %s" % (
+    ours[0].get("chunks") if ours else None,
+    {k: sample.get(k) for k in ("chunkX", "chunkZ", "floors", "groundY",
+                                "generated", "blocks")}))
+print("   sample counts: %s" % sample.get("counts"))
+print("   faults %s, plan faults %s, never chosen %s" % (
+    len(data.get("faults", [])), len(data.get("planFaults", [])),
+    data.get("neverChosen")))
+if code != 0 or reply.get("ok") is not True:
+    fail("verify of a pack that generates did not succeed: %s" % why(reply))
+if data.get("profile") != PACK or data.get("dimension") != CITY:
+    fail("verify did not run in the test dimension on the pack's profile")
+if reply.get("installed", {}).get("namespaces") != [NS]:
+    fail("install did not find the pack's namespace")
+if not ours or not ours[0].get("chunks"):
+    fail("the tower was not chosen for any chunk of the square")
+elif sample.get("generated") is not True or not sample.get("counts", {}).get(
+        "minecraft:gold_block"):
+    fail("the generated sample of the tower holds no gold block")
+if data.get("faults") or data.get("planFaults"):
+    fail("a pack that generates reported faults: %s" % data.get("faults")[:1])
+if data.get("neverChosen") != [NS + ":orphan"]:
+    fail("the building no city style names is not the one listed as never "
+         "chosen: %s" % data.get("neverChosen"))
+halls = [m for m in data.get("multibuildings", []) if m.get("id") == NS + ":hall"]
+whole = halls[0]["samples"][0] if halls and halls[0].get("samples") else {}
+print("   hall: placed whole %s times, sample %s, counts %s" % (
+    halls[0].get("chunks") if halls else None,
+    {k: whole.get(k) for k in ("chunkX", "chunkZ", "chunksX", "chunksZ")},
+    whole.get("counts")))
+if not halls:
+    fail("the two chunk hall was not placed anywhere in the square")
+elif (whole.get("chunksX"), whole.get("chunksZ")) != (2, 1) or whole.get(
+        "counts", {}).get("minecraft:lapis_block", 0) < 12 * 92 // 2:
+    fail("the generated hall is not two chunks of lapis: %s" % whole)
+
+# -------------------------------------------------------------------- 5
+print("5. the box verify hands back can be looked at")
+if sample.get("look"):
+    reply = cmd("execute in %s run %s" % (CITY, sample["look"]))
+    gold = reply["data"].get("counts", {}).get("minecraft:gold_block", 0)
+    sheet = reply["data"].get("images", {}).get("sheet", "")
+    print("   look: ok %s, size %s, gold %s, sheet %s" % (
+        reply.get("ok"), reply["data"].get("size"), gold, os.path.basename(sheet)))
+    if reply.get("ok") is not True or not gold or not os.path.isfile(sheet):
+        fail("looking at the generated tower found no gold or drew no picture")
+    # The workshop's tower has 60 gold a layer on twelve layers. What generated
+    # is that building and not a few stray blocks.
+    if gold < 12 * 60 // 2:
+        fail("the generated tower holds %d gold blocks of the %d built"
+             % (gold, 12 * 60))
+else:
+    fail("verify gave no box to look at")
+
+# -------------------------------------------------------------------- 6
+print("6. a pack that faults when generated")
+lcdev("stop")
+part = os.path.join(CONFIG, "exports", PACK, "data", NS, "lostcities", "parts",
+                    "tower_f0.json")
+if not os.path.isfile(part):
+    fail("the fixture is wrong: no part file at %s" % part)
+else:
+    doc = json.load(io.open(part, encoding="utf-8"))
+    # One character no palette defines, in the first row of the first slice.
+    doc["slices"][0][0] = "Ω" + doc["slices"][0][0][1:]
+    io.open(part, "w", encoding="utf-8", newline="\n").write(json.dumps(doc))
+    code, reply = lcdev("verify", PACK, "6")
+    data = reply.get("data", {})
+    faults = data.get("faults", []) + data.get("planFaults", [])
+    print("   verify: exit %d, ok %s, %d faults, first %r" % (
+        code, reply.get("ok"), len(faults),
+        (faults[0].get("fault") if faults else None)))
+    if code != 1 or reply.get("ok") is not False or not faults:
+        fail("a part with an undefined character did not make verify fail")
+    elif "chunkX" not in faults[0] or "palette" not in str(faults[0].get("fault")):
+        fail("the fault does not name its chunk and its reason: %r" % faults[0])
+
+# -------------------------------------------------------------------- 7
+print("7. uninstall puts the Lost Cities config back")
+lcdev("stop")
+code, reply = lcdev("uninstall")
+after = io.open(os.path.join(LC_CONFIG, "common.toml"), encoding="utf-8").read() \
+    if os.path.isfile(os.path.join(LC_CONFIG, "common.toml")) else None
+print("   uninstall: %s, config the same as before verify: %s" % (reply,
+                                                                 after == before))
+if reply.get("restored") is not True or after != before:
+    fail("uninstall did not put common.toml back as it was")
+
+# -------------------------------------------------------------------- 8
+print("8. a command too long for RCON")
+lcdev("start")
+code, reply = lcdev("cmd", "say " + "x" * 1500, timeout=120)
+print("   long command: exit %d, %s" % (code, why(reply)[:80]))
+if code != 1 or "1400" not in why(reply):
+    fail("a 1500 byte command was not refused with the limit")
+if lcdev("status")[1].get("running") is not True:
+    fail("the server did not survive the refusal")
+code, reply = lcdev("stop")
+if code != 0 or lcdev("status")[1].get("running") is not False:
+    fail("the driver did not stop the server")
+
+print("\n" + "=" * 72)
+if failures:
+    print("FAILED (%d)" % len(failures))
+    for f in failures:
+        print("  " + f)
+    raise SystemExit(1)
+print("the driver starts and stops the server, runs commands as JSON, and takes a "
+      "pack from exported to generated and checked, faults included")
+print("all checks passed")

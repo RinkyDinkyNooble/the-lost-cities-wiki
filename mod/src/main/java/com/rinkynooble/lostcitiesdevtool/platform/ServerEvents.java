@@ -7,6 +7,8 @@ import com.rinkynooble.lostcitiesdevtool.command.FindingsCommand;
 import com.rinkynooble.lostcitiesdevtool.command.LookCommand;
 import com.rinkynooble.lostcitiesdevtool.command.SchemCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ScriptCommand;
+import com.rinkynooble.lostcitiesdevtool.command.ProfileCommand;
+import com.rinkynooble.lostcitiesdevtool.command.VerifyCommand;
 import com.rinkynooble.lostcitiesdevtool.command.PlotCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ReportCommand;
 import com.rinkynooble.lostcitiesdevtool.command.WorkshopCommand;
@@ -55,6 +57,8 @@ public class ServerEvents {
         LookCommand.register(event.getDispatcher());
         SchemCommand.register(event.getDispatcher());
         ScriptCommand.register(event.getDispatcher());
+        ProfileCommand.register(event.getDispatcher());
+        VerifyCommand.register(event.getDispatcher());
     }
 
     /**
