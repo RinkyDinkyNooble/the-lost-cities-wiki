@@ -60,6 +60,9 @@ public final class VerifyCommand {
     /** Room above a building's last floor for whatever its top part adds. */
     private static final int TOP_ROOM = 12;
 
+    /** How many unchosen buildings a reply names. Their count is always given. */
+    private static final int NEVER_LISTED = 100;
+
     private VerifyCommand() {
     }
 
@@ -73,13 +76,13 @@ public final class VerifyCommand {
                                 .executes(ctx -> verify(ctx,
                                         IntegerArgumentType.getInteger(ctx, "radius"),
                                         ""))
-                                .then(Commands.argument("namespaces",
+                                .then(Commands.argument("words",
                                                 StringArgumentType.greedyString())
                                         .executes(ctx -> verify(ctx,
                                                 IntegerArgumentType.getInteger(ctx,
                                                         "radius"),
                                                 StringArgumentType.getString(ctx,
-                                                        "namespaces")))))));
+                                                        "words")))))));
     }
 
     /** One building, or one multibuilding, as the square holds it. */
@@ -89,13 +92,13 @@ public final class VerifyCommand {
     }
 
     private static int verify(CommandContext<CommandSourceStack> ctx, int radius,
-                              String namespaces) {
+                              String words) {
         CommandSourceStack source = ctx.getSource();
         return CommandSupport.guarded(source, "verify",
-                () -> verify(source, radius, namespaces));
+                () -> verify(source, radius, words));
     }
 
-    private static int verify(CommandSourceStack source, int radius, String namespaces) {
+    private static int verify(CommandSourceStack source, int radius, String words) {
         ServerLevel level = source.getLevel();
         IDimensionInfo provider = Registration.LOSTCITY_FEATURE.get()
                 .getDimensionInfo((WorldGenLevel) level);
@@ -106,7 +109,29 @@ public final class VerifyCommand {
                             + "lostcities:lostcity run lcdev verify");
             return 0;
         }
+        // The words after the radius, each told apart by its shape: a namespace to
+        // list the unchosen buildings of, a building to generate before the rest,
+        // and where the square's middle is.
+        Set<String> wanted = new LinkedHashSet<>();
+        List<String> named = new ArrayList<>();
         ChunkPos centre = new ChunkPos(BlockPos.containing(source.getPosition()));
+        for (String word : words.trim().split("\\s+")) {
+            if (word.startsWith("centre=")) {
+                try {
+                    String[] at = word.substring(7).split(",");
+                    centre = new ChunkPos(Integer.parseInt(at[0]),
+                            Integer.parseInt(at[1]));
+                } catch (RuntimeException e) {
+                    Chat.fail(source, "That centre is not two chunk numbers", word,
+                            "A chunk's x and z, as in centre=40,-12");
+                    return 0;
+                }
+            } else if (word.indexOf(':') > 0) {
+                named.add(word);
+            } else if (!word.isEmpty()) {
+                wanted.add(word);
+            }
+        }
         int faultsBefore = FaultReport.count();
 
         // ------------------------------------------------------------ the plan
@@ -141,9 +166,10 @@ public final class VerifyCommand {
                     continue;
                 }
                 built++;
+                String id = String.valueOf(info.getBuilding().getId());
                 JsonObject sample = sample(info, cx, cz);
-                Seen seen = buildings.computeIfAbsent(
-                        String.valueOf(info.getBuilding().getId()), k -> new Seen());
+                box(level, sample, id, 1, 1);
+                Seen seen = buildings.computeIfAbsent(id, k -> new Seen());
                 seen.chunks++;
                 if (seen.samples.size() < 3) {
                     seen.samples.add(sample);
@@ -158,6 +184,8 @@ public final class VerifyCommand {
                         JsonObject o = sample.deepCopy();
                         o.addProperty("chunksX", multi.w());
                         o.addProperty("chunksZ", multi.h());
+                        box(level, o, String.valueOf(multi.buildingType()),
+                                multi.w(), multi.h());
                         whole.samples.add(o);
                     }
                 }
@@ -165,31 +193,53 @@ public final class VerifyCommand {
         }
 
         // ---------------------------------------------------------- the blocks
-        int generated = 0;
-        for (Map<String, Seen> each : List.of(multis, buildings)) {
-            for (Map.Entry<String, Seen> e : each.entrySet()) {
-                JsonObject first = e.getValue().samples.get(0);
-                int w = first.has("chunksX") ? first.get("chunksX").getAsInt() : 1;
-                int h = first.has("chunksZ") ? first.get("chunksZ").getAsInt() : 1;
-                if (generated + w * h > MAX_GENERATED) {
-                    continue;
+        // The buildings the caller named come first, then those of the namespaces
+        // it gave, then the rest. A large pack has more buildings than one run
+        // generates, and the caller's own are the ones it asked about: reported
+        // from a pack of 454 buildings, every sample of the one in question came
+        // back not generated.
+        List<Map<String, Seen>> both = List.of(multis, buildings);
+        Set<Map.Entry<String, Seen>> order = new LinkedHashSet<>();
+        JsonArray namedNotChosen = new JsonArray();
+        for (String id : named) {
+            int before = order.size();
+            for (Map<String, Seen> each : both) {
+                for (Map.Entry<String, Seen> e : each.entrySet()) {
+                    if (e.getKey().equals(id)) {
+                        order.add(e);
+                    }
                 }
-                int cx = first.get("chunkX").getAsInt();
-                int cz = first.get("chunkZ").getAsInt();
-                // Reading the box is what generates it: a chunk asked for a block
-                // it does not have yet is made on the spot.
-                look(level, first, e.getKey(), cx, cz, w, h);
-                generated += w * h;
             }
+            if (order.size() == before) {
+                namedNotChosen.add(id);
+            }
+        }
+        for (Map<String, Seen> each : both) {
+            for (Map.Entry<String, Seen> e : each.entrySet()) {
+                if (wanted.contains(e.getKey().substring(0,
+                        Math.max(0, e.getKey().indexOf(':'))))) {
+                    order.add(e);
+                }
+            }
+        }
+        for (Map<String, Seen> each : both) {
+            order.addAll(each.entrySet());
+        }
+        int generated = 0;
+        for (Map.Entry<String, Seen> e : order) {
+            JsonObject first = e.getValue().samples.get(0);
+            int w = first.has("chunksX") ? first.get("chunksX").getAsInt() : 1;
+            int h = first.has("chunksZ") ? first.get("chunksZ").getAsInt() : 1;
+            if (generated + w * h > MAX_GENERATED) {
+                continue;
+            }
+            // Reading the box is what generates it: a chunk asked for a block
+            // it does not have yet is made on the spot.
+            generate(level, first, w, h);
+            generated += w * h;
         }
 
         // ------------------------------------------------------- never chosen
-        Set<String> wanted = new LinkedHashSet<>();
-        for (String word : namespaces.trim().split("\\s+")) {
-            if (!word.isEmpty()) {
-                wanted.add(word);
-            }
-        }
         List<String> never = new ArrayList<>();
         if (!wanted.isEmpty()) {
             for (ResourceLocation id : level.registryAccess()
@@ -216,9 +266,14 @@ public final class VerifyCommand {
             Reply.data("generated", generated);
             Reply.data("buildings", list(buildings));
             Reply.data("multibuildings", list(multis));
+            // The count is the whole of it. The list stops at a hundred: a pack
+            // built in regions leaves hundreds outside any one square, and 389 of
+            // them made a reply of 90,000 characters.
             JsonArray neverOut = new JsonArray();
-            never.forEach(neverOut::add);
+            never.stream().limit(NEVER_LISTED).forEach(neverOut::add);
+            Reply.data("neverChosenCount", never.size());
             Reply.data("neverChosen", neverOut);
+            Reply.data("namedNotChosen", namedNotChosen);
             Reply.data("planFaults", planFaults);
             JsonArray faultsOut = new JsonArray();
             for (FaultReport.Fault f : faults) {
@@ -247,7 +302,10 @@ public final class VerifyCommand {
         Chat.kv(source, "generated", generated + " chunks, one of each");
         if (!never.isEmpty()) {
             Chat.warn(source, never.size() + " buildings were never chosen in this "
-                    + "square: " + String.join(", ", never));
+                    + "square: " + String.join(", ", never.subList(0,
+                            Math.min(never.size(), 20)))
+                    + (never.size() > 20 ? " and " + (never.size() - 20) + " more"
+                            : ""));
             Chat.note(source, "A wider square may find them. One that no city style "
                     + "names is never chosen anywhere.");
         }
@@ -289,24 +347,45 @@ public final class VerifyCommand {
         return o;
     }
 
-    /**
-     * Give a generated sample the box that holds it, the command that looks at
-     * that box, and what stands in it now.
-     */
-    private static void look(ServerLevel level, JsonObject sample, String id,
-                             int cx, int cz, int w, int h) {
+    /** The lowest and highest layer of the box a sample's building stands in. */
+    private static int[] span(ServerLevel level, JsonObject sample) {
         int ground = sample.get("groundY").getAsInt();
-        int low = Math.max(level.getMinBuildHeight(),
-                ground - sample.get("cellars").getAsInt() * 6);
-        int high = Math.min(level.getMaxBuildHeight() - 1,
-                ground + (sample.get("floors").getAsInt() + 1) * 6 + TOP_ROOM);
+        return new int[] {
+                Math.max(level.getMinBuildHeight(),
+                        ground - sample.get("cellars").getAsInt() * 6),
+                Math.min(level.getMaxBuildHeight() - 1,
+                        ground + (sample.get("floors").getAsInt() + 1) * 6 + TOP_ROOM)};
+    }
+
+    /**
+     * Give a sample the command that looks at its box, generated or not.
+     *
+     * <p>Every sample, because a run generates 64 chunks and a pack can hold more
+     * buildings than that. Looking at a box is what generates it, so the command
+     * works on a sample this run never reached, and a caller no longer has to
+     * work the box out from the floors and guess at the roof.
+     */
+    private static void box(ServerLevel level, JsonObject sample, String id,
+                            int w, int h) {
+        int cx = sample.get("chunkX").getAsInt();
+        int cz = sample.get("chunkZ").getAsInt();
+        int[] span = span(level, sample);
         String name = id.substring(id.indexOf(':') + 1).replaceAll("[^A-Za-z0-9_]", "_");
-        sample.addProperty("generated", true);
-        sample.addProperty("look", "lcdev look " + (cx * 16) + " " + low + " "
-                + (cz * 16) + " " + (cx * 16 + w * 16 - 1) + " " + high + " "
+        sample.addProperty("generated", false);
+        sample.addProperty("look", "lcdev look " + (cx * 16) + " " + span[0] + " "
+                + (cz * 16) + " " + (cx * 16 + w * 16 - 1) + " " + span[1] + " "
                 + (cz * 16 + h * 16 - 1) + " " + name);
+    }
+
+    /** Generate a sample's box and say what stands in it. */
+    private static void generate(ServerLevel level, JsonObject sample, int w, int h) {
+        int cx = sample.get("chunkX").getAsInt();
+        int cz = sample.get("chunkZ").getAsInt();
+        int[] span = span(level, sample);
+        sample.addProperty("generated", true);
         BlockVolume volume = BlockVolume.capture(level,
-                new BlockPos(cx * 16, low, cz * 16), w * 16, high - low + 1, h * 16);
+                new BlockPos(cx * 16, span[0], cz * 16), w * 16,
+                span[1] - span[0] + 1, h * 16);
         sample.addProperty("blocks", volume.solid());
         JsonObject counts = new JsonObject();
         volume.counts().entrySet().stream().limit(12)

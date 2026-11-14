@@ -4,13 +4,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.AABB;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,8 +21,10 @@ import java.util.Map;
  *
  * <p>For a builder that cannot stand in the world. Text says exactly which block is
  * where and nothing about whether the windows line up; a picture says that at a
- * glance. Each block is one square in the colour a map would draw it, so this is a
- * drawing of the build's shape and materials, not a render of the game.
+ * glance. Each block is one square in the colour a map would draw it, cut to the
+ * block's own outline, so a slab is half a square and a pane seen edge on is a
+ * line. This is a drawing of the build's shape and materials, not a render of the
+ * game.
  *
  * <p><b>Every side is seen from outside, the way a person standing there sees it.</b>
  * So on the north face east is on the left, and on the south face it is on the
@@ -65,8 +70,9 @@ public final class Views {
 
         Map<String, Path> written = new LinkedHashMap<>();
         Map<Side, BufferedImage> images = new LinkedHashMap<>();
+        Map<BlockState, Face[]> faces = new HashMap<>();
         for (Side side : Side.values()) {
-            BufferedImage image = draw(volume, side, scale);
+            BufferedImage image = draw(volume, side, scale, faces);
             images.put(side, image);
             Path file = folder.resolve(side.name().toLowerCase(java.util.Locale.ROOT)
                     + ".png");
@@ -79,8 +85,122 @@ public final class Views {
         return written;
     }
 
+    /**
+     * How one block looks from one side: for each pixel of its square, how far
+     * into the block the first surface is, from 0 at the near face to 1 at the far
+     * one, or -1 where the block is not in the way at all.
+     *
+     * @param whole a full cube, which is most blocks and needs no pixels kept
+     */
+    private record Face(boolean whole, float[] in) {
+    }
+
+    private static final Face WHOLE = new Face(true, null);
+
+    private static Face face(BlockState state, Side side, int scale,
+                             Map<BlockState, Face[]> faces) {
+        Face[] known = faces.computeIfAbsent(state, s -> new Face[Side.values().length]);
+        if (known[side.ordinal()] == null) {
+            known[side.ordinal()] = faceOf(state, side, scale);
+        }
+        return known[side.ordinal()];
+    }
+
+    /**
+     * A block's outline, seen flat from one side.
+     *
+     * <p>A map colour says what a block is made of and nothing of its shape, so a
+     * stair, a slab and a full block of one stone were three identical squares, and
+     * relief is most of what a facade is. The outline is the shape the game draws
+     * round a block when it is looked at.
+     */
+    private static Face faceOf(BlockState state, Side side, int scale) {
+        List<AABB> boxes;
+        try {
+            boxes = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs();
+        } catch (RuntimeException e) {
+            // A block that asks the world for its shape. There is no world here.
+            return WHOLE;
+        }
+        if (boxes.isEmpty()) {
+            // Water, a structure void: no outline, and still worth a square.
+            return WHOLE;
+        }
+        float[] in = new float[scale * scale];
+        boolean whole = true;
+        for (int py = 0; py < scale; py++) {
+            for (int px = 0; px < scale; px++) {
+                double u = (px + 0.5) / scale;
+                double w = (py + 0.5) / scale;
+                double best = -1;
+                for (AABB b : boxes) {
+                    boolean covers;
+                    double near;
+                    switch (side) {
+                        case TOP -> {
+                            covers = within(u, b.minX, b.maxX) && within(w, b.minZ, b.maxZ);
+                            near = 1 - b.maxY;
+                        }
+                        case NORTH -> {
+                            covers = within(1 - u, b.minX, b.maxX)
+                                    && within(1 - w, b.minY, b.maxY);
+                            near = b.minZ;
+                        }
+                        case SOUTH -> {
+                            covers = within(u, b.minX, b.maxX)
+                                    && within(1 - w, b.minY, b.maxY);
+                            near = 1 - b.maxZ;
+                        }
+                        case WEST -> {
+                            covers = within(u, b.minZ, b.maxZ)
+                                    && within(1 - w, b.minY, b.maxY);
+                            near = b.minX;
+                        }
+                        default -> {
+                            covers = within(1 - u, b.minZ, b.maxZ)
+                                    && within(1 - w, b.minY, b.maxY);
+                            near = 1 - b.maxX;
+                        }
+                    }
+                    near = Math.max(0, Math.min(1, near));
+                    if (covers && (best < 0 || near < best)) {
+                        best = near;
+                    }
+                }
+                in[py * scale + px] = (float) best;
+                whole &= best >= 0 && best < 1e-6;
+            }
+        }
+        return whole ? WHOLE : new Face(false, in);
+    }
+
+    private static boolean within(double at, double from, double to) {
+        return from <= at && at < to;
+    }
+
+    /** The block {@code d} deep on the line of sight through one square of a view. */
+    private static BlockState at(BlockVolume v, Side side, int col, int row, int d) {
+        return switch (side) {
+            case TOP -> v.get(col, v.sizeY - 1 - d, row);
+            case NORTH -> v.get(v.sizeX - 1 - col, v.sizeY - 1 - row, d);
+            case SOUTH -> v.get(col, v.sizeY - 1 - row, v.sizeZ - 1 - d);
+            case WEST -> v.get(d, v.sizeY - 1 - row, col);
+            case EAST -> v.get(v.sizeX - 1 - d, v.sizeY - 1 - row, v.sizeZ - 1 - col);
+        };
+    }
+
+    /**
+     * How bright a surface is drawn: dimmer the further back its block stands, and
+     * dimmer again the deeper it sits in its own block, which is what tells a
+     * stair's tread from its riser.
+     */
+    private static double near(int d, double in, int depth) {
+        return (1.0 - 0.5 * d / Math.max(1, depth - 1)) * (1.0 - 0.3 * in);
+    }
+
     /** One view, {@code scale} pixels to a block. */
-    static BufferedImage draw(BlockVolume v, Side side, int scale) {
+    static BufferedImage draw(BlockVolume v, Side side, int scale,
+                              Map<BlockState, Face[]> faces) {
         boolean top = side == Side.TOP;
         int across = top || side == Side.NORTH || side == Side.SOUTH ? v.sizeX : v.sizeZ;
         int down = top ? v.sizeZ : v.sizeY;
@@ -89,50 +209,45 @@ public final class Views {
         BufferedImage image = new BufferedImage(across * scale, down * scale,
                 BufferedImage.TYPE_INT_RGB);
 
+        int behind = top ? GROUND : SKY;
         for (int row = 0; row < down; row++) {
             for (int col = 0; col < across; col++) {
-                int colour = top ? GROUND : SKY;
-                for (int d = 0; d < depth; d++) {
-                    int x;
-                    int y;
-                    int z;
-                    switch (side) {
-                        case TOP -> {
-                            x = col;
-                            z = row;
-                            y = v.sizeY - 1 - d;
-                        }
-                        case NORTH -> {
-                            x = v.sizeX - 1 - col;
-                            y = v.sizeY - 1 - row;
-                            z = d;
-                        }
-                        case SOUTH -> {
-                            x = col;
-                            y = v.sizeY - 1 - row;
-                            z = v.sizeZ - 1 - d;
-                        }
-                        case WEST -> {
-                            z = col;
-                            y = v.sizeY - 1 - row;
-                            x = d;
-                        }
-                        default -> {
-                            z = v.sizeZ - 1 - col;
-                            y = v.sizeY - 1 - row;
-                            x = v.sizeX - 1 - d;
-                        }
-                    }
-                    BlockState state = v.get(x, y, z);
-                    if (state.isAir()) {
-                        continue;
-                    }
-                    double near = 1.0 - 0.5 * d / Math.max(1, depth - 1);
-                    colour = shade(colourOf(state), near);
-                    break;
+                int d = 0;
+                BlockState first = null;
+                while (d < depth && (first = at(v, side, col, row, d)).isAir()) {
+                    d++;
                 }
+                // Nothing on the line of sight, or a whole block first: one colour
+                // for the square, which is every square of most buildings.
+                Face face = d == depth ? WHOLE : face(first, side, scale, faces);
+                if (face.whole()) {
+                    int colour = d == depth ? behind
+                            : shade(colourOf(first), near(d, 0, depth));
+                    for (int py = 0; py < scale; py++) {
+                        for (int px = 0; px < scale; px++) {
+                            image.setRGB(col * scale + px, row * scale + py, colour);
+                        }
+                    }
+                    continue;
+                }
+                // A stair, a slab, a pane: each pixel of the square looks past
+                // whatever does not fill it, to the first thing that does.
                 for (int py = 0; py < scale; py++) {
                     for (int px = 0; px < scale; px++) {
+                        int colour = behind;
+                        for (int e = d; e < depth; e++) {
+                            BlockState state = at(v, side, col, row, e);
+                            if (state.isAir()) {
+                                continue;
+                            }
+                            Face f = face(state, side, scale, faces);
+                            float in = f.whole() ? 0 : f.in()[py * scale + px];
+                            if (in < 0) {
+                                continue;
+                            }
+                            colour = shade(colourOf(state), near(e, in, depth));
+                            break;
+                        }
                         image.setRGB(col * scale + px, row * scale + py, colour);
                     }
                 }

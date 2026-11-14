@@ -273,6 +273,14 @@ try:
                                                       "".join(reply["text"])[:60]))
         if reply["ok"] is not False or not reply["text"]:
             fail("a vanilla command that fails was not answered inside the JSON")
+        # The game's own refusals are text and nothing else. A caller reads
+        # `failures`, so the text has to be there too. The radius stops at 32.
+        reply, _ = ask(con, "lcdev verify 33")
+        said = " ".join(f.get("subject") or "" for f in reply["failures"])
+        print("   past a limit: ok %s, failures say %r" % (reply["ok"], said[:70]))
+        if reply["ok"] is not False or "32" not in said:
+            fail("a number past an argument's limit was refused with no reason in "
+                 "`failures`: %r" % reply["failures"])
         reply, _ = ask(con, "lcdev json lcdev workshop rows")
         if reply["ok"] is not False:
             fail("json inside json was not refused")
@@ -337,6 +345,21 @@ try:
         elif ours[0].get("severity") != "warn" or not ours[0].get("line", 0) > 1:
             fail("the finding for the fixture has no line or the wrong severity: %r"
                  % ours[0])
+        elif ours[0].get("namespace") != "warned":
+            fail("the finding does not say whose file it is: %r" % ours[0])
+        # A caller with its own pack asks for its own. Lost Cities' files have a
+        # finding of their own, which is what makes the second half a test.
+        everyone = len(reply["findings"])
+        mine, _ = ask(con, "lcdev findings warned")
+        none, _ = ask(con, "lcdev findings nosuchpack")
+        print("   %d in all, %d for `warned`, %d for a pack that is not there"
+              % (everyone, len(mine["findings"]), len(none["findings"])))
+        if not mine["findings"] or any(f.get("namespace") != "warned"
+                                       for f in mine["findings"]):
+            fail("`findings warned` is not the findings of that namespace alone")
+        if none["findings"] or everyone <= len(mine["findings"]):
+            fail("a namespace did not narrow the findings: %d in all, %d for a "
+                 "pack that is not there" % (everyone, len(none["findings"])))
 
         # ---------------------------------------------------------------- 9
         print("9. a reply of any length arrives whole")

@@ -46,6 +46,9 @@ below, the schematic by an NBT reader below. What it asserts:
 
  12. **`schem list` names the files, and `schem save` does not write over one
      unless `replace` says so.**
+
+ 13. **A picture draws a block by its outline**: a slab is the lower half of its
+     square, a stair's step is darker than its foot, and a whole block is whole.
 """
 import gzip
 import io
@@ -368,6 +371,13 @@ io.open(os.path.join(SCRIPTS, "broken.txt"), "w", encoding="utf-8",
                             "setblock ~2 ~1 ~1 minecraft:no_such_block\n"
                             "setblock ~3 ~1 ~1 minecraft:gold_block\n")
 write_json("tower.json", TOWER)
+# Three shapes of one stone in a row along the north edge: a slab, a stair that
+# climbs away from a viewer standing south of it, and a whole block.
+write_json("relief.json", {
+    "palette": {"s": "minecraft:stone_brick_slab[type=bottom]",
+                "t": "minecraft:stone_brick_stairs[facing=north,half=bottom]",
+                "#": "minecraft:stone_bricks"},
+    "layers": [["s.t.#"]]})
 short = json.loads(json.dumps(TOWER))
 short["layers"][1][2] = "#..#"
 write_json("short.json", short)
@@ -776,6 +786,35 @@ try:
         print("   replaced: ok %s, now %s high" % (reply["ok"], root.get("Height")))
         if reply["ok"] is not True or root.get("Height") != 8:
             fail("schem save replace did not write the tower over the hut's file")
+
+        # --------------------------------------------------------------- 13
+        print("13. a picture shows a slab and a stair as their shapes")
+        reply = ask(con, "lcdev at %s lcdev schem place relief.json corner" % P[3])
+        shown, _ = looked(con, P[3])
+        south = shown.get("images", {}).get("south", "")
+        if reply["ok"] is not True or not os.path.isfile(south):
+            fail("the slab, the stair and the block were not placed and drawn: %s"
+                 % why(reply))
+        else:
+            w, h, rows = read_png(south)
+            s = w // 16
+            sky = rows[0][w - 1]
+
+            def half(col, upper):
+                """A pixel in the upper or lower half of a block on the ground."""
+                return rows[h - s + (s // 4 if upper else 3 * s // 4)][
+                    col * s + s // 2]
+            print("   slab %s over %s, stair %s over %s, block %s over %s, sky %s"
+                  % (half(0, True), half(0, False), half(2, True), half(2, False),
+                     half(4, True), half(4, False), sky))
+            if half(0, True) != sky or half(0, False) == sky:
+                fail("a bottom slab is not drawn as the lower half of its square")
+            if half(2, True) in (sky, half(2, False)) or half(2, False) != half(
+                    4, False):
+                fail("a stair seen from its low side does not show its step set "
+                     "back from its foot")
+            if half(4, True) != half(4, False) or half(4, True) == sky:
+                fail("a whole block is not one colour over its whole square")
 finally:
     try:
         with Rcon(port=25575, password="lcwiki") as con:

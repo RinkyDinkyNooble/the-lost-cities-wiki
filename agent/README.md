@@ -31,10 +31,24 @@ python lcdev.py --server <server folder> <verb> ...
 | `at <plot> <command ...>` | Runs it standing on a named plot of the workshop |
 | `install <pack>` | Puts an exported pack where the next start generates it. Server stopped |
 | `uninstall` | Puts the Lost Cities config back as it was before the first `install` |
-| `verify <pack> [radius]` | `stop`, `install`, `start`, then reports what generated |
+| `verify <pack> [radius] [words]` | `stop`, `install`, `start`, then reports what generated |
+| `survey <dimension> [radius] [words]` | The same report for a pack that is already in place, in any dimension Lost Cities generates. Nothing is stopped, installed or restarted |
 
 Every verb prints one JSON object on one line and exits 0 when it worked and 1 when
 it did not. Read `ok`, not the exit code alone, when a reply is piped.
+
+### From Python
+
+`lcdev.py` imports as a module. `lcdev.Server(folder, java)` has `start()`,
+`stop()`, `run(command)`, `install(pack)` and `uninstall()`. Each returns the
+object the verb prints, and raises `lcdev.Refused` where the verb would exit 1
+with a reason of its own.
+
+### Two callers, one server
+
+Nothing here stops two programs driving one server at once. A single command is
+whole, but a loop is many commands, and a second caller's `stop` or `verify` lands
+in the middle of the first one's. Take a lock of your own round a loop.
 
 ## The reply
 
@@ -48,9 +62,13 @@ it did not. Read `ok`, not the exit code alone, when a reply is piped.
 | `ok` | `true` when the command's result was above 0 and nothing failed | Whether to go on |
 | `data` | The answer as numbers, lists and paths | Everything a program reads |
 | `failures` | `{subject, where, fix}` each | Why it was refused, and what to change |
-| `findings` | `{severity, file, line, message, fix}` each | Faults in a pack, from `export` or `lcdev findings` |
+| `findings` | `{severity, file, namespace, line, message, fix}` each | Faults in a pack, from `export` or `lcdev findings`. The load check reads every pack, Lost Cities' own included: `lcdev findings <namespace>` keeps one pack's |
 | `warnings` | Sentences | Things that exported but will not do what was meant |
 | `text` | Every line as the console shows it | Reading by eye. Do not parse it |
+
+When `ok` is false, `failures` says why. A refusal by the game itself, such as a
+command that does not parse or a number past a limit, has its text as the
+`subject` and no `fix`.
 
 A refusal the driver makes itself (no server, a held port, a command too long)
 has only `ok` and `failures`, with the whole reason in `subject`.
@@ -192,8 +210,12 @@ paths are in `data.images` and `data.text`.
 | `top.png` | From above, north at the top |
 | `sheet.png` | All five on one image, lettered N E S W T. Read this one |
 
-A square is a block in its map colour. Glass is pale blue. A line down a picture
-is a chunk edge and a line across it is every sixth layer, where one level ends.
+A square is a block in its map colour, cut to the block's own outline: a slab is
+half a square, a stair is a square with a corner out of it, a pane seen edge on
+is a line. A surface set back inside its block is drawn darker, which is how a
+stair seen from the front shows its step. Glass, and any block a map has no
+colour for, is pale blue. A line down a picture is a chunk edge and a line across
+it is every sixth layer, where one level ends.
 
 `data.counts` is the number of each block in the box. Compare the counts of the
 plot with the counts of the generated sample: that is the quickest way to see what
@@ -238,27 +260,41 @@ building.
 
 ## Verify
 
-`verify <pack> [radius]` looks at a square of chunks round the centre of
-`lostcities:lostcity`, 17 by 17 at the default radius of 8.
+`verify` and `survey` look at a square of chunks, 17 by 17 at the default radius
+of 8. The radius is 32 at most. The square's middle is where the command runs,
+which from the driver is the world's spawn, unless a word moves it.
+
+| Word after the radius | Does |
+|---|---|
+| `centre=<x>,<z>` | Puts the middle of the square on that chunk. A pack laid out in regions has buildings no square round the spawn reaches |
+| A namespace, as in `town` | Lists that namespace's buildings no chunk chose. `verify` gives the pack's own without being asked |
+| A building, as in `town:townhouse` | Generates that one before the others |
+
+A run generates the first chunk of each building it found, 64 chunks at most.
+The buildings named come first, then those of the namespaces given, then the
+rest, so in a pack larger than that the ones asked about are the ones generated.
 
 | In `data` | Holds |
 |---|---|
+| `centreChunkX`, `centreChunkZ`, `radius`, `chunks` | The square that was looked at |
 | `cityChunks`, `buildingChunks` | How much of the square is city, and how much of that is built on |
 | `buildings` | `{id, chunks, samples}` for each building chosen, the pack's and Lost Cities' own |
 | `multibuildings` | The same for each multibuilding placed whole, with `chunksX` and `chunksZ` |
-| `neverChosen` | Buildings of the pack no chunk chose |
+| `neverChosenCount`, `neverChosen` | How many buildings of the namespaces no chunk chose, and the first hundred of them |
+| `namedNotChosen` | The buildings asked for by name that no chunk in the square chose |
 | `faults`, `planFaults` | `{chunkX, chunkZ, fault}` for each chunk that failed. Any makes `ok` false |
 
-A sample is one generated copy of a building:
+A sample is one place a building was chosen for, up to three a building:
 
 | In a sample | Holds |
 |---|---|
 | `chunkX`, `chunkZ`, `groundY` | Where it stands |
 | `floors`, `cellars` | What Lost Cities gave it. `floors` is the levels less one |
 | `parts` | The part drawn on each level, bottom first |
+| `look` | The `lcdev look` command for its box. Run it under `execute in <dimension> run`. On every sample: looking at a box is what generates it, so it works on one this run did not reach |
+| `generated` | Whether this run generated it. The two below are there only when it did |
 | `blocks` | How many blocks generated |
-| `counts` | The twelve commonest of them. The `look` below gives every one |
-| `look` | The `lcdev look` command for its box. Run it under `execute in lostcities:lostcity run` |
+| `counts` | The twelve commonest of them. `look` gives every one |
 
 Only the first chunk of each building is generated, 64 chunks at most, so
 `verify` is quick: measured on chunks that did not exist yet, the command took 5
@@ -326,6 +362,21 @@ uninstall                                      after a stop, when done
 | `a command over RCON is at most 1400 bytes` | The command is too long | Use a script or a text building |
 | `the server is running. Stop it first` | `install` or `uninstall` with the server up | `stop`, or use `verify`, which stops it itself |
 | `the pack has no profile` | The pack was exported with `plot`, which writes one building alone | Export the whole workshop: `lcdev export <pack> -f` |
+
+## What changed, build by build
+
+The build is the number after `dev` in the jar's name.
+
+| Build | Changed for a caller |
+|---|---|
+| dev2 | `survey`, for a pack this did not install, in any dimension |
+| | `verify` and `survey` take `centre=<x>,<z>` and building names after the radius; named buildings are generated first |
+| | Every sample has `look`, generated or not. `generated` says which |
+| | `neverChosenCount`; `neverChosen` stops at a hundred; `namedNotChosen` |
+| | A refusal by the game itself is in `failures`, not only in `text` |
+| | A finding has `namespace`, and `lcdev findings <namespace>` keeps one pack's |
+| | Pictures draw a block by its outline, and a surface set back in its block darker |
+| dev1 | The first build handed out. Its jar is named `3.1.2-7.5-dev` |
 
 ## Not measured
 

@@ -8,10 +8,15 @@
     start | stop | status      the server itself
     install <pack>             put an exported pack where the next start generates it
     uninstall                  take it out again and put the Lost Cities config back
-    verify <pack> [radius]     install, restart, and report what generated
+    verify <pack> [radius] [words]         install, restart, and report what generated
+    survey <dimension> [radius] [words]    report what generates there as it stands
 
 For a program, not a person: every verb prints one JSON object on standard output
 and exits 0 when it worked and 1 when it did not.
+
+It is a module as well: `lcdev.Server(folder, java)` has `start`, `stop`, `run`,
+`install` and `uninstall`, each returning the object the verb prints and raising
+`lcdev.Refused` where the verb would exit 1 with a reason of its own.
 
 One file and no dependencies, so it can be copied beside a server on its own. The
 server needs RCON on (`enable-rcon=true` and a password in `server.properties`),
@@ -406,7 +411,7 @@ def main(argv):
         args = args[2:]
     if not args:
         raise Refused("no verb. One of: cmd, at, start, stop, status, install, "
-                      "uninstall, verify")
+                      "uninstall, verify, survey")
     if not server:
         raise Refused("no server. Name its folder with --server or LCDEV_SERVER")
     verb, rest = args[0], args[1:]
@@ -432,9 +437,15 @@ def main(argv):
         s.start()
         radius = rest[1] if len(rest) > 1 else "8"
         reply = s.run("execute in %s run lcdev verify %s %s" % (
-            TEST_DIMENSION, radius, " ".join(installed["namespaces"])))
+            TEST_DIMENSION, radius, " ".join(installed["namespaces"] + rest[2:])))
         reply["installed"] = installed
         return reply
+    if verb == "survey" and rest:
+        # A pack this did not install: written by another program, or in a
+        # dimension of its own. Nothing is stopped, copied or restarted.
+        radius = rest[1] if len(rest) > 1 else "8"
+        return s.run("execute in %s run lcdev verify %s %s" % (
+            rest[0], radius, " ".join(rest[2:])))
     raise Refused("`%s` with %d arguments is not a verb this has. Run it with no "
                   "arguments for the list" % (verb, len(rest)))
 

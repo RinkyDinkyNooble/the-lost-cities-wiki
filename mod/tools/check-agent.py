@@ -321,6 +321,40 @@ if sample.get("look"):
              % (gold, 12 * 60))
 else:
     fail("verify gave no box to look at")
+# A run generates the first chunk of each building and no more, so the tower's
+# other samples were not generated. Each still has a box, and looking is what
+# generates it.
+later = [s for s in (ours[0]["samples"][1:] if ours else [])
+         if s.get("generated") is False]
+print("   samples of the tower not generated: %d, with a box: %d"
+      % (len(later), sum(1 for s in later if s.get("look"))))
+if not later or not all(s.get("look") for s in later):
+    fail("a sample that was not generated has no box to look at")
+else:
+    reply = cmd("execute in %s run %s" % (CITY, later[0]["look"]))
+    if not reply["data"].get("counts", {}).get("minecraft:gold_block"):
+        fail("looking at a sample that was not generated found no tower")
+
+# ------------------------------------------------------------------- 5b
+print("5b. survey: a pack already in place, a centre, a building asked for")
+code, reply = lcdev("survey", CITY, "4", "centre=40,40", NS, NS + ":tower",
+                    NS + ":orphan")
+data = reply.get("data", {})
+print("   survey: exit %d, centre %s,%s, %s chunks, never chosen %s of them, "
+      "asked for and not chosen %s" % (
+          code, data.get("centreChunkX"), data.get("centreChunkZ"),
+          data.get("chunks"), data.get("neverChosenCount"),
+          data.get("namedNotChosen")))
+if "installed" in reply or lcdev("status")[1].get("running") is not True:
+    fail("survey installed something or stopped the server")
+if (data.get("centreChunkX"), data.get("centreChunkZ"), data.get("chunks")) != (
+        40, 40, 81):
+    fail("survey did not look at the nine by nine chunks round 40, 40")
+if data.get("namedNotChosen") != [NS + ":orphan"]:
+    fail("a building asked for by name and never chosen was not said to be")
+if data.get("neverChosenCount") != len(data.get("neverChosen", [])) or not data.get(
+        "neverChosenCount"):
+    fail("the count of buildings never chosen is not the length of their list")
 
 # -------------------------------------------------------------------- 6
 print("6. a pack that faults when generated")

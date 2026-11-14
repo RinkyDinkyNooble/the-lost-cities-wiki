@@ -34,6 +34,13 @@ public final class Reply {
     /** How many characters of reply the server puts in one RCON packet. */
     private static final int RCON_PACKET = 4096;
 
+    /** About how much of a refusal's text is repeated as its reason. */
+    private static final int REASON_LENGTH = 600;
+
+    /** A namespaced asset, as against a plot's name or a path on a drive. */
+    private static final java.util.regex.Pattern ASSET =
+            java.util.regex.Pattern.compile("[a-z0-9_.-]{2,}:[a-z0-9_./-]+");
+
     private final JsonObject data = new JsonObject();
     private final JsonArray findings = new JsonArray();
     private final JsonArray failures = new JsonArray();
@@ -137,6 +144,12 @@ public final class Reply {
             o.addProperty("severity", f.severity() == Finding.Severity.ERROR
                     ? "error" : "warn");
             o.addProperty("file", f.file());
+            // Whose file it is, where the file is an asset and not a plot: a
+            // caller with its own pack wants its own findings, and Lost Cities'
+            // own files have some.
+            if (f.file() != null && ASSET.matcher(f.file()).matches()) {
+                o.addProperty("namespace", f.file().substring(0, f.file().indexOf(':')));
+            }
             o.addProperty("line", f.line());
             o.addProperty("message", f.message());
             o.addProperty("fix", f.fix());
@@ -196,6 +209,26 @@ public final class Reply {
      * the boundary is on it by the time Forge has sent it.
      */
     public String line(String command, int result) {
+        if (result <= 0 && failures.isEmpty()) {
+            // Refused by the game and not by this mod: a command that did not
+            // parse, a number past an argument's limit, a vanilla command that
+            // did nothing. Its reason is only ever a line of text, and a caller
+            // told to read `failures` found `ok` false and no reason at all.
+            StringBuilder said = new StringBuilder();
+            for (JsonElement line : text) {
+                if (said.length() < REASON_LENGTH) {
+                    said.append(said.length() == 0 ? "" : " ").append(line.getAsString());
+                }
+            }
+            // Written straight in: by now collecting has ended, and the recorder
+            // above would have nowhere to put it.
+            JsonObject refused = new JsonObject();
+            refused.addProperty("subject", said.length() == 0
+                    ? "The command did nothing and said nothing" : said.toString());
+            refused.addProperty("where", (String) null);
+            refused.addProperty("fix", (String) null);
+            failures.add(refused);
+        }
         JsonObject o = new JsonObject();
         o.addProperty("ok", result > 0 && failures.isEmpty());
         o.addProperty("command", command);
