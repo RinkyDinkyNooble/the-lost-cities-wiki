@@ -2,6 +2,8 @@ package com.rinkynooble.lostcitiesdevtool.platform;
 
 import com.rinkynooble.lostcitiesdevtool.command.ExportCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ImportCommand;
+import com.rinkynooble.lostcitiesdevtool.command.PrefixCommand;
+import com.rinkynooble.lostcitiesdevtool.command.FindingsCommand;
 import com.rinkynooble.lostcitiesdevtool.command.PlotCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ReportCommand;
 import com.rinkynooble.lostcitiesdevtool.command.WorkshopCommand;
@@ -45,6 +47,8 @@ public class ServerEvents {
         PlotCommand.registerMark(event.getDispatcher());
         ExportCommand.register(event.getDispatcher());
         ImportCommand.register(event.getDispatcher());
+        PrefixCommand.register(event.getDispatcher());
+        FindingsCommand.register(event.getDispatcher());
     }
 
     /**

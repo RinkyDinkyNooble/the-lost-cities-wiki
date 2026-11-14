@@ -7,6 +7,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.workshop.Exporter;
 import com.rinkynooble.lostcitiesdevtool.core.Layout;
+import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.core.Finding;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -117,6 +118,13 @@ public class ExportCommand {
         }
         long took = System.currentTimeMillis() - started;
 
+        Reply.data("pack", name);
+        if (only != null) {
+            Reply.data("plot", only);
+        }
+        Reply.data("written", !result.failed());
+        Reply.findings(result.findings());
+
         if (result.failed()) {
             // Errors only. The findings carry the asset check's warnings too, and
             // counting them here numbered problems the lines below never show.
@@ -132,6 +140,14 @@ public class ExportCommand {
             }
             return 0;
         }
+
+        Reply.data("plots", result.plots());
+        Reply.data("parts", result.parts());
+        Reply.data("partsShared", result.reused());
+        Reply.data("buildings", result.buildings());
+        Reply.data("licences", result.licences());
+        Reply.data("ms", took);
+        Reply.data("folder", result.root().toString());
 
         Chat.header(source, "Exported", name);
         if (only != null) {

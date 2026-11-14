@@ -1,11 +1,13 @@
 package com.rinkynooble.lostcitiesdevtool.command;
 
+import com.google.gson.JsonObject;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.workshop.Attribution;
 import com.rinkynooble.lostcitiesdevtool.workshop.Importer;
 import com.rinkynooble.lostcitiesdevtool.core.Licence;
+import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -141,6 +143,20 @@ public class ImportCommand {
             return 0;
         }
         long took = System.currentTimeMillis() - started;
+
+        if (Reply.capturing()) {
+            Reply.data("worldStyle", result.worldStyle());
+            Reply.data("assets", result.assets());
+            Reply.data("plots", result.plots());
+            Reply.data("blocks", result.blocks());
+            Reply.data("conversionsReversed", reverse);
+            Reply.data("unpinned", result.unpinned());
+            Reply.data("leftover", result.leftover());
+            Reply.data("ms", took);
+            JsonObject grown = new JsonObject();
+            result.grown().forEach(grown::addProperty);
+            Reply.data("rowsGrown", grown);
+        }
 
         Chat.header(source, "Imported", result.worldStyle());
         Chat.kv(source, "assets found", String.valueOf(result.assets()));

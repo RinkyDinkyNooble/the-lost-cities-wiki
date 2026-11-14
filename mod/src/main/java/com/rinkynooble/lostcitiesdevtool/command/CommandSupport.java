@@ -1,15 +1,23 @@
 package com.rinkynooble.lostcitiesdevtool.command;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.rinkynooble.lostcitiesdevtool.platform.LostCitiesDevTool;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
+import com.rinkynooble.lostcitiesdevtool.core.Catalogue;
 import com.rinkynooble.lostcitiesdevtool.core.Layout;
+import com.rinkynooble.lostcitiesdevtool.workshop.Boundaries;
+import com.rinkynooble.lostcitiesdevtool.workshop.SettingsStore;
 import com.rinkynooble.lostcitiesdevtool.workshop.Workshop;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import javax.annotation.Nullable;
+import java.io.IOException;
+import java.util.Locale;
 
 /**
  * What the workshop commands all have to establish before they can do anything.
@@ -95,6 +103,71 @@ final class CommandSupport {
                     "Run it in game rather than from the console or RCON");
         }
         return player;
+    }
+
+    /** A row's class as {@code catalogue.json} spells it: single, part-list, selector. */
+    static String rowClass(Catalogue.Row row) {
+        return row.kind().name().toLowerCase(Locale.ROOT).replace('_', '-');
+    }
+
+    /**
+     * A plot as numbers: where it is, how large, and where its levels fall.
+     *
+     * <p>Every height is counted from the plot's origin, the block {@code at} stands
+     * a command on, so a level's {@code y} is the {@code ~y} to build it at.
+     * {@code height} is how many layers up the highest block standing there reaches,
+     * and 0 means the plot is empty.
+     *
+     * <p>The levels come from the plot's settings, so they are where an export will
+     * cut and not where anything was built. Settings that cannot be read leave them
+     * out and say why, since a guess at them would be read as fact.
+     */
+    static JsonObject describe(MinecraftServer server, ServerLevel workshop,
+                               Layout.Plot plot) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", plot.id());
+        o.addProperty("dimension", String.valueOf(Workshop.DIMENSION.location()));
+        JsonObject origin = new JsonObject();
+        origin.addProperty("x", plot.blockMinX());
+        origin.addProperty("y", Boundaries.BASE);
+        origin.addProperty("z", plot.blockMinZ());
+        o.add("origin", origin);
+        o.addProperty("chunksX", plot.width());
+        o.addProperty("chunksZ", plot.height());
+        o.addProperty("sizeX", plot.width() * 16);
+        o.addProperty("sizeZ", plot.height() * 16);
+        o.addProperty("stride", Boundaries.STRIDE);
+        o.addProperty("height", Boundaries.highestIn(workshop, plot)
+                - Boundaries.BASE + 1);
+        o.addProperty("settingsFile", SettingsStore.pathOf(server, plot.id()).toString());
+        o.addProperty("hasSettings", SettingsStore.exists(server, plot.id()));
+        if (plot.row() != null) {
+            o.addProperty("row", plot.row().id());
+            o.addProperty("index", plot.index());
+            o.addProperty("plotsInRow", Layout.plotsIn(plot.row()));
+            o.addProperty("key", plot.row().key());
+            o.addProperty("class", rowClass(plot.row()));
+            o.addProperty("compilesInto", plot.row().cityStyleScoped()
+                    ? "citystyle" : "worldstyle");
+            if (plot.row().dead() != null) {
+                o.addProperty("dead", plot.row().dead());
+            }
+            try {
+                JsonArray levels = new JsonArray();
+                for (Boundaries.Line line : Boundaries.of(
+                        SettingsStore.load(server, plot.id()))) {
+                    JsonObject l = new JsonObject();
+                    l.addProperty("y", line.y() - Boundaries.BASE);
+                    l.addProperty("label", line.label());
+                    l.addProperty("kind", line.kind().name().toLowerCase(Locale.ROOT));
+                    levels.add(l);
+                }
+                o.add("levels", levels);
+            } catch (IOException e) {
+                o.addProperty("levelsUnreadable", String.valueOf(e.getMessage()));
+            }
+        }
+        return o;
     }
 
     /** The body of a command, which may throw. */

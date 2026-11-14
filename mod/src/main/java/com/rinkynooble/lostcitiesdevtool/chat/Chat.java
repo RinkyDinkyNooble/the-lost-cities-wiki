@@ -1,5 +1,6 @@
 package com.rinkynooble.lostcitiesdevtool.chat;
 
+import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.ClickEvent;
@@ -108,6 +109,7 @@ public final class Chat {
      */
     public static void kv(CommandSourceStack source, String key, String value,
                           @Nullable Component hover) {
+        Reply.fact(key, value);
         MutableComponent name = key(key);
         if (hover != null) {
             name = name.withStyle(s -> s
@@ -178,6 +180,8 @@ public final class Chat {
      */
     public static void position(CommandSourceStack source, String key,
                                 int x, int y, int z) {
+        Reply.position(key, String.valueOf(source.getLevel().dimension().location()),
+                x, y, z);
         String command = "/tp @s " + x + " " + y + " " + z;
         boolean canRun = source.hasPermission(2);
         Component target = Component.literal(x + " " + y + " " + z)
@@ -202,6 +206,7 @@ public final class Chat {
      */
     public static void position(CommandSourceStack source, String key, String label,
                                 String dimension, int x, int y, int z) {
+        Reply.position(key, dimension, x, y, z);
         String command = "/execute in " + dimension + " run tp @s "
                 + x + " " + y + " " + z;
         boolean canRun = source.hasPermission(2);
@@ -221,6 +226,7 @@ public final class Chat {
 
     /** A file path that offers to copy itself, since nobody can type one from chat. */
     public static void path(CommandSourceStack source, String key, String path) {
+        Reply.path(key, path);
         Component target = Component.literal(shorten(path))
                 .withStyle(s -> s.withColor(ChatFormatting.WHITE)
                         .withUnderlined(true)
@@ -263,6 +269,7 @@ public final class Chat {
 
     /** Something the reader should act on, but which is not a failure. */
     public static void warn(CommandSourceStack source, String text) {
+        Reply.warning(text);
         send(source, Component.literal("! ").withStyle(ChatFormatting.YELLOW,
                         ChatFormatting.BOLD)
                 .append(Component.literal(text).withStyle(ChatFormatting.YELLOW)));
@@ -278,6 +285,7 @@ public final class Chat {
      */
     public static void fail(CommandSourceStack source, String subject,
                             @Nullable String where, @Nullable String fix) {
+        Reply.failure(subject, where, fix);
         source.sendFailure(Component.literal(subject)
                 .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
         if (where != null) {

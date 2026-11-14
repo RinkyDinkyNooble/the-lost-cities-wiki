@@ -11,6 +11,13 @@ import time
 SERVERDATA_AUTH = 3
 SERVERDATA_EXECCOMMAND = 2
 SERVERDATA_RESPONSE_VALUE = 0
+# Not a request type the server knows, which is the point: it answers "Unknown
+# request" immediately, in order, and that answer ends the reply before it.
+SERVERDATA_MARKER = 100
+# What the server puts in one packet of a long reply, in characters.
+FRAGMENT = 4096
+# How long the marker's answer gets. It is local and immediate when it comes at all.
+MARKER_SECONDS = 10
 
 # How long a chunk load gets to finish before a stop. On NeoForge 21.0.167 and 21.1.253,
 # with no mods at all, a stop while a chunk is being re-forced as it unloads never returns:
@@ -65,14 +72,32 @@ class Rcon:
         if text.strip() == "stop":
             time.sleep(STOP_SETTLE_SECONDS)
         self._send(SERVERDATA_EXECCOMMAND, text)
-        body = ""
-        # A long reply arrives split across packets. An empty trailing packet
-        # is how the server signals it is done.
-        while True:
-            _, _, chunk = self._recv()
-            body += chunk
-            if len(chunk) < 4000:
-                break
+        _, _, body = self._recv()
+        # Counted as the server counts, in UTF-16 units, or a packet holding a
+        # character outside the basic plane reads as short and the rest is lost.
+        if text.strip() == "stop" or len(body.encode("utf-16-le")) // 2 < FRAGMENT:
+            return body.strip()
+        # A long reply arrives 4096 characters to a packet and nothing marks the
+        # last one. Guessing from its length waits for ever on a reply whose last
+        # packet happens to be nearly full, so ask a second question the server
+        # answers at once and read until that answer arrives.
+        #
+        # Sent only now, after the first packet of the reply: the server reads one
+        # request per read of its socket and drops the connection if two arrive
+        # together.
+        marker = self._send(SERVERDATA_MARKER, "")
+        self.sock.settimeout(MARKER_SECONDS)
+        try:
+            while True:
+                pid, _, chunk = self._recv()
+                if pid == marker:
+                    break
+                body += chunk
+        except socket.timeout:
+            # A server that does not answer the marker has still sent the reply.
+            pass
+        finally:
+            self.sock.settimeout(self.timeout)
         return body.strip()
 
     def _send(self, ptype: int, body: str) -> int:

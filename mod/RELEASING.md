@@ -90,6 +90,7 @@ python mod/tools/check-cmd-plot.py
 python mod/tools/check-cmd-mark.py
 python mod/tools/check-cmd-workshop.py
 python mod/tools/check-cmd-io.py
+python mod/tools/check-cmd-json.py
 python mod/tools/check-palette-pool.py
 python mod/tools/check-config.py
 python mod/tools/check-neoforge-sweep.py
@@ -101,9 +102,9 @@ The last three are for the NeoForge jars and read their builds in `neoforge/`. T
 `LCRIG_CHECKS=<version>` runs the rest on a NeoForge version, except `check-mixin-targets`,
 whose counterpart is `check-neoforge-sweep`. `check-neoforge-client` opens a game window.
 
-The first 34 are the Forge jar's. Eight need no server and finish in seconds each: `check-rig`,
+The first 35 are the Forge jar's. Eight need no server and finish in seconds each: `check-rig`,
 `check-core`, `check-mixin-targets`, `check-validator`, `check-layout`, `check-tags`,
-`check-licence-text` and `check-profile-order`. The other 26 boot at least one
+`check-licence-text` and `check-profile-order`. The other 27 boot at least one
 apiece; most take about thirty seconds, `check-config` takes several minutes
 because it boots ten times, and a few boot two or three times. Run them one at a
 time: two servers cannot share the rig.
@@ -171,6 +172,8 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       cannot take, and lays out the same way twice
 - [ ] `check-cmd-io`, a pasted command block arrives disarmed unless `run` asks for
       it, and an export will not quietly replace one
+- [ ] `check-cmd-json`, `json` answers as data with nothing a person sees lost, `at`
+      reaches a plot by name and loads it, and a reply of any length arrives whole
 - [ ] `check-palette-pool`, two buildings past the old pool of 120 export, every
       character is one a slice row can carry, and the pack reads back block for block
 - [ ] `check-config`, a toggle changes what the mod does in both directions.

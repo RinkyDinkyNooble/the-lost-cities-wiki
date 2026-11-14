@@ -2,10 +2,13 @@ package com.rinkynooble.lostcitiesdevtool.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.core.Catalogue;
 import com.rinkynooble.lostcitiesdevtool.core.Layout;
+import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.workshop.Sync;
 import com.rinkynooble.lostcitiesdevtool.platform.Versions;
 import com.rinkynooble.lostcitiesdevtool.workshop.Wipe;
@@ -564,6 +567,30 @@ public class WorkshopCommand {
             }
         }
         String dimension = String.valueOf(Workshop.DIMENSION.location());
+        if (Reply.capturing()) {
+            // Every row, laid out or not: a row with no plots is one a caller can
+            // grow, and it cannot grow what it was never told exists.
+            JsonArray rows = new JsonArray();
+            for (Catalogue.Row r : all) {
+                JsonObject o = new JsonObject();
+                o.addProperty("id", r.id());
+                o.addProperty("family", r.family());
+                o.addProperty("key", r.key());
+                o.addProperty("class", CommandSupport.rowClass(r));
+                o.addProperty("compilesInto", r.cityStyleScoped()
+                        ? "citystyle" : "worldstyle");
+                o.addProperty("chunksX", r.width());
+                o.addProperty("chunksZ", r.height());
+                o.addProperty("plots", Layout.plotsIn(r));
+                if (r.dead() != null) {
+                    o.addProperty("dead", r.dead());
+                }
+                rows.add(o);
+            }
+            Reply.data("lostCities", Versions.catalogue());
+            Reply.data("dimension", dimension);
+            Reply.data("rows", rows);
+        }
         String family = null;
         for (Catalogue.Row r : all) {
             Layout.Plot plot = first.get(r.id());
@@ -606,6 +633,10 @@ public class WorkshopCommand {
         }
 
         Catalogue.Row row = plot.row();
+        if (Reply.capturing()) {
+            Reply.data("plot", CommandSupport.describe(source.getServer(),
+                    source.getLevel(), plot));
+        }
         Chat.header(source, plot.id(), plot.width() + "x" + plot.height() + " chunks");
         Chat.kv(source, "corner", plot.blockMinX() + "," + plot.blockMinZ()
                 + " to " + plot.blockMaxX() + "," + plot.blockMaxZ());

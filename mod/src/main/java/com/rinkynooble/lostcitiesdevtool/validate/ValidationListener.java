@@ -15,6 +15,7 @@ import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 
 import java.io.BufferedReader;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,12 +43,36 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
     private static final List<String> KINDS =
             List.of("buildings", "palettes", "parts", "conditions", "worldstyles");
 
+    /**
+     * What one run of the check found.
+     *
+     * @param checked false where {@code validateOnLoad} is off and nothing was read
+     * @param files   how many asset files were read
+     */
+    public record Last(boolean checked, int files, List<Finding> findings) {
+    }
+
+    private static volatile Last last;
+
+    /** The most recent run, or null before the first. */
+    @Nullable
+    public static Last last() {
+        return last;
+    }
+
+    /** Set while preparing, off the server thread, and read once when applying. */
+    private volatile boolean checked;
+    private volatile int files;
+
     @Override
     protected List<Finding> prepare(ResourceManager manager, ProfilerFiller profiler) {
         List<Finding> findings = new ArrayList<>();
-        if (!Config.validateOnLoad()) {
+        checked = Config.validateOnLoad();
+        files = 0;
+        if (!checked) {
             return findings;
         }
+        int read = 0;
 
         boolean json5 = Config.acceptJson5Extension();
         for (String kind : KINDS) {
@@ -63,7 +88,9 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
             for (Map.Entry<ResourceLocation, Resource> entry : chosen.entrySet()) {
                 readOne(findings, kind, entry.getKey(), entry.getValue());
             }
+            read += chosen.size();
         }
+        files = read;
         return findings;
     }
 
@@ -109,6 +136,7 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
     @Override
     protected void apply(List<Finding> findings, ResourceManager manager,
                          ProfilerFiller profiler) {
+        last = new Last(checked, files, List.copyOf(findings));
         if (findings.isEmpty()) {
             if (Config.validateOnLoad()) {
                 LostCitiesDevTool.LOGGER.info(
