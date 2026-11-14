@@ -7,7 +7,6 @@ import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.core.Layout;
 import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.workshop.Boundaries;
-import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -57,35 +56,6 @@ public final class PrefixCommand {
 
     // -------------------------------------------------------------------- json
 
-    /**
-     * Where the inner command's output goes instead of to the caller.
-     *
-     * <p>It does not inform admins: the inner command's lines are already in the
-     * reply, and a vanilla command would otherwise write them to the log and to
-     * every operator as well.
-     */
-    private static final class Sink implements CommandSource {
-        @Override
-        public void sendSystemMessage(Component component) {
-            Reply.text(component.getString());
-        }
-
-        @Override
-        public boolean acceptsSuccess() {
-            return true;
-        }
-
-        @Override
-        public boolean acceptsFailure() {
-            return true;
-        }
-
-        @Override
-        public boolean shouldInformAdmins() {
-            return false;
-        }
-    }
-
     private static int json(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         String command = StringArgumentType.getString(ctx, "command");
@@ -98,7 +68,8 @@ public final class PrefixCommand {
         int result = 0;
         try {
             result = source.getServer().getCommands()
-                    .performPrefixedCommand(source.withSource(new Sink()), command);
+                    .performPrefixedCommand(source.withSource(
+                            CommandSupport.capture(Reply::text)), command);
         } finally {
             Reply.end();
         }

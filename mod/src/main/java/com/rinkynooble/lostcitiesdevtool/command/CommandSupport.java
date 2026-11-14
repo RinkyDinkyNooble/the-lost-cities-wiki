@@ -9,8 +9,10 @@ import com.rinkynooble.lostcitiesdevtool.core.Layout;
 import com.rinkynooble.lostcitiesdevtool.workshop.Boundaries;
 import com.rinkynooble.lostcitiesdevtool.workshop.SettingsStore;
 import com.rinkynooble.lostcitiesdevtool.workshop.Workshop;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * What the workshop commands all have to establish before they can do anything.
@@ -168,6 +171,37 @@ final class CommandSupport {
             }
         }
         return o;
+    }
+
+    /**
+     * A source that hands every line sent to it to {@code to} and to nobody else.
+     *
+     * <p>For running a command whose answer is wanted as data. It does not inform
+     * admins: the lines are already being kept, and a vanilla command would
+     * otherwise write them to the log and to every operator as well.
+     */
+    static CommandSource capture(Consumer<String> to) {
+        return new CommandSource() {
+            @Override
+            public void sendSystemMessage(Component component) {
+                to.accept(component.getString());
+            }
+
+            @Override
+            public boolean acceptsSuccess() {
+                return true;
+            }
+
+            @Override
+            public boolean acceptsFailure() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
     }
 
     /** The body of a command, which may throw. */

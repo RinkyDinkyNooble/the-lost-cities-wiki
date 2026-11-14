@@ -37,6 +37,39 @@ public final class Folders {
         return config().resolve("backups");
     }
 
+    /** Buildings on their way in or out: schematics, structure files, text buildings. */
+    public static Path schematics() {
+        return config().resolve("schematics");
+    }
+
+    /** Files of commands for {@code /lcdev script}. */
+    public static Path scripts() {
+        return config().resolve("scripts");
+    }
+
+    /** What {@code /lcdev look} writes: a plot as text and as pictures. */
+    public static Path views() {
+        return config().resolve("views");
+    }
+
+    /**
+     * A file named by a caller, or null where the name leaves the folder.
+     *
+     * <p>By containment, not by a list of characters to refuse: a list is what let
+     * {@code ..} through an export name once. The folder itself is refused too,
+     * since a name that resolves to it names no file.
+     */
+    @javax.annotation.Nullable
+    public static Path inside(Path root, String name) {
+        Path file;
+        try {
+            file = root.resolve(name).toAbsolutePath().normalize();
+        } catch (java.nio.file.InvalidPathException e) {
+            return null;
+        }
+        return file.startsWith(root) && !file.equals(root) ? file : null;
+    }
+
     private static Path config() {
         return Path.of("config", NAME).toAbsolutePath().normalize();
     }
