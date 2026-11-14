@@ -160,30 +160,32 @@ public final class SchemCommand {
 
     // -------------------------------------------------------------------- info
 
-    /** Whole levels of six in a height, and at least one: a short building is one level. */
-    private static int wholeLevels(int height) {
-        return Math.max(1, height / Boundaries.STRIDE);
-    }
-
-    /** What stands above the last whole level, which is what becomes a top. */
-    private static int topAbove(int height) {
-        return height < Boundaries.STRIDE ? 0 : height % Boundaries.STRIDE;
+    /**
+     * The levels of six a height takes, the last one part filled, and at least one.
+     *
+     * <p>What stands above the last whole level is a level of its own and not a
+     * {@code tops} entry. A top is an alternative for the highest level, not
+     * something placed above it: Lost Cities picks one part a level, and a
+     * {@code top: true} entry matches the same level the last {@code floor} entry
+     * does. Measured 2026-11-14: a townhouse 21 high placed as two floors and a
+     * top of 3 exported both for level 2, and generated with three storeys and no
+     * roof.
+     */
+    private static int levelsFor(int height) {
+        return Math.max(1, (height + Boundaries.STRIDE - 1) / Boundaries.STRIDE);
     }
 
     /**
      * How a building of a given size sits on the workshop's grid.
      *
-     * @param levels whole levels of six, at least one
-     * @param top    what is left above them, 0 for none
+     * @param levels levels of six, at least one, the last one possibly part filled
      */
-    private record Fit(int chunksX, int chunksZ, int levels, int top,
-                       @Nullable String row) {
+    private record Fit(int chunksX, int chunksZ, int levels, @Nullable String row) {
 
         static Fit of(int sizeX, int height, int sizeZ) {
             int chunksX = (sizeX + 15) / 16;
             int chunksZ = (sizeZ + 15) / 16;
-            int levels = wholeLevels(height);
-            int top = topAbove(height);
+            int levels = levelsFor(height);
             String row = null;
             for (Catalogue.Row r : Catalogue.rows()) {
                 if ((r.id().startsWith("building/") || r.id().startsWith("multibuilding/"))
@@ -192,7 +194,7 @@ public final class SchemCommand {
                     break;
                 }
             }
-            return new Fit(chunksX, chunksZ, levels, top, row);
+            return new Fit(chunksX, chunksZ, levels, row);
         }
     }
 
@@ -213,8 +215,9 @@ public final class SchemCommand {
             Chat.kv(source, "size", volume.sizeX + " by " + volume.sizeY + " by "
                     + volume.sizeZ + ", built " + volume.height() + " high");
             Chat.kv(source, "blocks", String.valueOf(volume.solid()));
-            Chat.kv(source, "levels", fit.levels() + (fit.top() > 0
-                    ? " and a top of " + fit.top() : ""));
+            int last = volume.height() - (fit.levels() - 1) * Boundaries.STRIDE;
+            Chat.kv(source, "levels", fit.levels() + (last > 0 && last < Boundaries.STRIDE
+                    ? ", the last " + last + " high" : ""));
             Chat.kv(source, "fits", fit.row() == null
                     ? "no row: wider than ten chunks" : fit.row());
             unknown(source, loaded);
@@ -240,7 +243,6 @@ public final class SchemCommand {
         Reply.data("chunksX", fit.chunksX());
         Reply.data("chunksZ", fit.chunksZ());
         Reply.data("levels", fit.levels());
-        Reply.data("top", fit.top());
         if (fit.row() != null) {
             Reply.data("row", fit.row());
         }
@@ -437,9 +439,8 @@ public final class SchemCommand {
      * Make a plot's settings describe a building {@code height} blocks tall, and
      * return the keys that were set.
      *
-     * <p>Only the keys the plot's row has. A building takes floors, cellars and
-     * tops; a street takes a height; some rows take none of them and are left
-     * alone.
+     * <p>Only the keys the plot's row has. A building takes floors and cellars; a
+     * street takes a height; some rows take none of them and are left alone.
      */
     private static JsonObject describeTo(JsonObject settings, Layout.Plot plot,
                                          int height, @Nullable Integer cellars) {
@@ -448,20 +449,14 @@ public final class SchemCommand {
             return changed;
         }
         if (Settings.field(plot.row(), "floors") != null) {
-            int levels = wholeLevels(height);
-            int top = topAbove(height);
+            int levels = levelsFor(height);
             int below = cellars != null ? cellars
                     : Math.max(0, Json.intOf(settings, "cellars", 0));
             below = Math.min(below, levels - 1);
             changed.addProperty("cellars", below);
             changed.addProperty("floors", levels - 1 - below);
-            if (top > 0) {
-                JsonArray tops = new JsonArray();
-                tops.add(Math.max(Boundaries.MIN_HEIGHT, top));
-                changed.add("tops", tops);
-            } else {
-                settings.remove("tops");
-            }
+            // Whatever roofs the plot held before belong to what stood there.
+            settings.remove("tops");
         } else if (Settings.field(plot.row(), "height") != null) {
             changed.addProperty("height", height);
         }

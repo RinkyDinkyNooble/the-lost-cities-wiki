@@ -54,17 +54,25 @@ class Rcon:
     """
 
     def __init__(self, port, password, timeout=600.0):
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
-        self.sock.settimeout(timeout)
+        # A login is answered at once. The long wait is for a command that
+        # generates chunks, and something on the port that is not RCON would
+        # otherwise be waited on for all of it.
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=10)
         self.timeout = timeout
         self.id = 0
-        sent = self.send(3, password)
-        while True:
-            pid, kind, _ = self.recv()
-            if kind == 2 or pid == -1:
-                break
+        try:
+            sent = self.send(3, password)
+            while True:
+                pid, kind, _ = self.recv()
+                if kind == 2 or pid == -1:
+                    break
+        except (OSError, Refused):
+            self.close()
+            raise
         if pid != sent:
+            self.close()
             raise Refused("the server refused the RCON password")
+        self.sock.settimeout(timeout)
 
     def close(self):
         try:
@@ -137,13 +145,25 @@ class Server:
             raise Refused("RCON is off. Set enable-rcon=true and rcon.password in "
                           "server.properties, then start the server")
         self.port = int(self.properties.get("rcon.port", "25575"))
+        self.game_port = int(self.properties.get("server-port", "25565"))
         self.world = os.path.join(self.folder, self.properties.get("level-name",
                                                                     "world"))
         self.config = os.path.join(self.folder, "config")
         self.exports = os.path.join(self.config, "lostcitiesdevtool", "exports")
 
     def connect(self):
-        return Rcon(self.port, self.properties["rcon.password"])
+        con = Rcon(self.port, self.properties["rcon.password"])
+        # A port and a password are all RCON asks for, and two servers on one
+        # machine often share both. The world's lock is what only this one holds,
+        # and without it a command, or a stop, goes to somebody else's server.
+        if not self.locked():
+            con.close()
+            raise Refused("a server answers RCON on port %d and does not hold the "
+                          "world at %s, so it is another server with this one's "
+                          "RCON port and password. Nothing was sent to it. Give "
+                          "this server its own rcon.port in server.properties"
+                          % (self.port, self.world))
+        return con
 
     def running(self):
         try:
@@ -171,6 +191,13 @@ class Server:
         if self.locked():
             raise Refused("a server holds this world and does not answer RCON, so "
                           "it is still starting or stopping. Try again in a moment")
+        for name, port in (("game", self.game_port), ("RCON", self.port)):
+            held = self.held(port)
+            if held:
+                raise Refused("port %d, this server's %s port, is held by another "
+                              "program (%s), so a server started now could not "
+                              "open it. Stop that program, or change the port in "
+                              "server.properties" % (port, name, held))
         args = sorted(glob.glob(os.path.join(
             self.folder, "libraries", "net", "minecraftforge", "forge", "*",
             "win_args.txt" if os.name == "nt" else "unix_args.txt")))
@@ -219,6 +246,28 @@ class Server:
                 return {"ok": True, "stopped": True, "running": False}
             time.sleep(2)
         raise Refused("the server did not stop within %d seconds" % STOP_SECONDS)
+
+    @staticmethod
+    def held(port):
+        """Why a port cannot be opened, or None when it can.
+
+        A server whose game port is taken dies at startup with nothing but an exit
+        code, 14 seconds in when measured. One whose RCON port is taken starts and
+        can never be reached. Opening the port first finds either out at once.
+        Measured on Windows against a running Forge server: the attempt fails with
+        error 10013 on both the game port and the RCON port.
+        """
+        probe = socket.socket()
+        try:
+            if os.name != "nt":
+                # Without this a port just let go counts as held for a minute.
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("0.0.0.0", port))
+            return None
+        except OSError as e:
+            return e.strerror or str(e)
+        finally:
+            probe.close()
 
     def locked(self):
         """Whether a server still holds the world.

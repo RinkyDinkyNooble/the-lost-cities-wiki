@@ -23,7 +23,8 @@ below, the schematic by an NBT reader below. What it asserts:
   4. **A text building goes in as written**: a stair keeps the shape it was given,
      a chest keeps its loot table, a layer given as a number repeats that layer,
      and a missing character is air. It lands centred, and the plot's settings are
-     set to its height: 8 blocks is one level and a top of 2.
+     set to its height: 8 blocks is two levels, the upper one part filled, and
+     no top, because a top would be drawn in place of that upper level.
 
   5. **Every refusal says what to change**: a row one character short, a block the
      game does not have, a building wider than the plot, a name that leaves the
@@ -528,18 +529,19 @@ try:
                  % (data.get("placed"), TOWER_BLOCKS, why(reply)))
         if data.get("offset") != [5, 0, 5]:
             fail("a 5 wide tower on a 16 wide plot was not centred at 5")
-        if data.get("settings") != {"cellars": 0, "floors": 0, "tops": [2]}:
-            fail("8 blocks of tower did not become one level and a top of 2")
+        if data.get("settings") != {"cellars": 0, "floors": 1}:
+            fail("8 blocks of tower did not become two levels and no top")
         data2, doc2 = looked(con, P[2])
         if os.path.isfile(data2.get("images", {}).get("north", "")):
-            # Eight blocks tall, so one level line, six blocks up: the top row of
-            # pixels of the sixth layer is drawn over and the row under it is not.
+            # Eight blocks tall in a plot of two levels, so the picture is twelve
+            # layers high with a level line six blocks up: the top row of pixels
+            # of the sixth layer is drawn over and the row under it is not.
             w, h, north = read_png(data2["images"]["north"])
             s = w // 16
             across = 8 * s + s // 2
-            print("   level line: %s over %s" % (north[2 * s][across],
-                                                 north[2 * s + 2][across]))
-            if h != 8 * s or north[2 * s][across] == north[2 * s + 2][across]:
+            print("   level line: %s over %s, picture %d layers high"
+                  % (north[6 * s][across], north[6 * s + 2][across], h // s))
+            if h != 12 * s or north[6 * s][across] == north[6 * s + 2][across]:
                 fail("no line marks the sixth layer, where one level ends")
         if doc2 is not None:
             got = cells(doc2)
@@ -561,7 +563,7 @@ try:
             held[key] = next((f.get("value") for f in facts
                               if f.get("key") == "value"), None)
         print("   plot get: floors %s, tops %s" % (held["floors"], held["tops"]))
-        if held["floors"] != "0" or held["tops"] != "[2]":
+        if held["floors"] != "1" or held["tops"] != "unset":
             fail("the plot's settings do not hold the tower's levels")
 
         # ---------------------------------------------------------------- 5
@@ -697,7 +699,22 @@ try:
             written = sorted(os.listdir(parts)) if os.path.isdir(parts) else []
             print("   parts written: %s" % written)
             if len(written) < 2:
-                fail("the tower's level and its top are not two part files")
+                fail("the tower's two levels are not two part files")
+            # Lost Cities draws one part a level, picked from every entry that
+            # matches it. Two matching one level means one of them is never built.
+            asset = os.path.join(data["folder"], "data", "schempack", "lostcities",
+                                 "buildings", "tower.json")
+            built = json.load(io.open(asset, encoding="utf-8")) if os.path.isfile(
+                asset) else {}
+            highest = built.get("maxfloors", -1)
+            matches = [sum(1 for r in built.get("parts", [])
+                           if r.get("floor") == level
+                           or (r.get("top") is True and level == highest))
+                       for level in range(highest + 1)]
+            print("   parts matching each level: %s" % matches)
+            if matches != [1, 1]:
+                fail("the exported tower does not have one part for each of its "
+                     "two levels: %s" % matches)
 
         # --------------------------------------------------------------- 11
         print("11. keep, y= and cellars=")

@@ -179,7 +179,8 @@ and piping through `tail` reports `tail`'s status, which is always 0.
 - [ ] `check-cmd-schem`, a script and three file formats build on a plot, `look`
       reads it back as text and pictures, and a pasted plot exports
 - [ ] `check-agent`, `agent/lcdev.py` starts and stops the server, runs commands
-      as JSON, and takes a pack from exported to generated and checked
+      as JSON, takes a pack from exported to generated and checked, and refuses a
+      held port and a server that is not its own
 - [ ] `check-palette-pool`, two buildings past the old pool of 120 export, every
       character is one a slice row can carry, and the pack reads back block for block
 - [ ] `check-config`, a toggle changes what the mod does in both directions.
