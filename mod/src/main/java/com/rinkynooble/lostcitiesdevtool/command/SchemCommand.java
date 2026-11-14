@@ -382,10 +382,17 @@ public final class SchemCommand {
         Path backup = null;
         int cleared = 0;
         if (stood > 0) {
-            backup = Folders.backups().resolve("plots").resolve(
-                    plot.id().replace('/', '_') + "-" + java.time.LocalDateTime.now()
-                            .format(java.time.format.DateTimeFormatter
-                                    .ofPattern("yyyyMMdd-HHmmss")) + ".schem");
+            String stem = plot.id().replace('/', '_') + "-"
+                    + java.time.LocalDateTime.now().format(
+                            java.time.format.DateTimeFormatter
+                                    .ofPattern("yyyyMMdd-HHmmss"));
+            backup = Folders.backups().resolve("plots").resolve(stem + ".schem");
+            // A script pastes twice inside a second, and the second copy would
+            // be written over the first, which is the one worth having.
+            for (int n = 2; java.nio.file.Files.exists(backup); n++) {
+                backup = Folders.backups().resolve("plots").resolve(
+                        stem + "-" + n + ".schem");
+            }
             Schematics.writeSponge(backup, BlockVolume.capture(level,
                     new BlockPos(plot.blockMinX(), Boundaries.BASE, plot.blockMinZ()),
                     plotX, stood, plotZ));

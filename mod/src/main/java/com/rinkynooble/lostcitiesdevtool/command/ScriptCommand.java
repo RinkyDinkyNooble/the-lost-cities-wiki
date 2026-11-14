@@ -37,6 +37,16 @@ public final class ScriptCommand {
     /** More than this is a mistake in what wrote the file, not a building. */
     private static final int MAX_LINES = 200_000;
 
+    /**
+     * How deep a script may run scripts. One that runs itself went on until the
+     * stack ran out: measured over RCON, the caller got "Error executing ...
+     * (java.lang.StackOverflowError)" where the JSON should be, and the server
+     * stayed up. From a player the same error is thrown on the server thread with
+     * nothing to catch it (read, not measured).
+     */
+    private static final int MAX_DEPTH = 8;
+    private static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
+
     private ScriptCommand() {
     }
 
@@ -71,6 +81,12 @@ public final class ScriptCommand {
                         "At most " + MAX_LINES);
                 return 0;
             }
+            if (DEPTH.get() >= MAX_DEPTH) {
+                Chat.fail(source, "Scripts are nested too deep", name,
+                        "A script may run a script, " + MAX_DEPTH + " deep and no "
+                                + "further. One that runs itself ends here");
+                return 0;
+            }
 
             int ran = 0;
             int total = 0;
@@ -83,8 +99,14 @@ public final class ScriptCommand {
                 }
                 // This line's own output, kept only to report it if the line fails.
                 List<String> said = new ArrayList<>();
-                int result = source.getServer().getCommands().performPrefixedCommand(
-                        source.withSource(CommandSupport.capture(said::add)), line);
+                int result;
+                DEPTH.set(DEPTH.get() + 1);
+                try {
+                    result = source.getServer().getCommands().performPrefixedCommand(
+                            source.withSource(CommandSupport.capture(said::add)), line);
+                } finally {
+                    DEPTH.set(DEPTH.get() - 1);
+                }
                 ran++;
                 if (result > 0) {
                     total += result;

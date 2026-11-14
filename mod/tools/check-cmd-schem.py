@@ -361,6 +361,8 @@ dest = rig.install(SERVER, JAR)
 os.makedirs(SCRIPTS)
 io.open(os.path.join(SCRIPTS, "hut.txt"), "w", encoding="utf-8",
         newline="\n").write("\n".join(HUT) + "\n")
+io.open(os.path.join(SCRIPTS, "loop.txt"), "w", encoding="utf-8",
+        newline="\n").write("lcdev script loop.txt\n")
 io.open(os.path.join(SCRIPTS, "broken.txt"), "w", encoding="utf-8",
         newline="\n").write("setblock ~1 ~1 ~1 minecraft:gold_block\n"
                             "setblock ~2 ~1 ~1 minecraft:no_such_block\n"
@@ -607,6 +609,13 @@ try:
         reply = ask(con, "lcdev at %s lcdev script broken.txt keepgoing" % P[6])
         if reply["data"].get("ran") != 3:
             fail("keepgoing ran %s lines of 3" % reply["data"].get("ran"))
+        # A script that runs itself. Without a limit the stack runs out and the
+        # caller gets an error where the JSON should be.
+        reply = ask(con, "lcdev at %s lcdev script loop.txt" % P[6])
+        print("   a script that runs itself: ok %s, nested too deep said: %s"
+              % (reply["ok"], "nested too deep" in why(reply)))
+        if reply["ok"] is not False or "nested too deep" not in why(reply):
+            fail("a script that runs itself was not stopped with the reason")
 
         # ---------------------------------------------------------------- 7
         print("7. a paste replaces what stood there and keeps a copy")
@@ -626,6 +635,15 @@ try:
             _, root = read_nbt(backup)
             if "minecraft:emerald_block" not in root.get("Palette", {}):
                 fail("the kept copy is not the hut")
+        # Three more straight after, as a script does. A copy is named for the
+        # second it was made in, and each has to be a file of its own.
+        copies = [backup] + [
+            ask(con, "lcdev at %s lcdev schem place tower.json corner" % P[0])[
+                "data"].get("backup", "") for _ in range(3)]
+        print("   four pastes kept %d copies" % len(set(copies)))
+        if len(set(copies)) != 4 or not all(os.path.isfile(c) for c in copies):
+            fail("pastes inside one second wrote over each other's copy: %s"
+                 % [os.path.basename(c) for c in copies])
         after, _ = looked(con, P[0])
         if after.get("blocks") != TOWER_BLOCKS:
             fail("after the paste the plot holds %s blocks, not the tower's %d"

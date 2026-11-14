@@ -182,8 +182,11 @@ class Server:
         try:
             return json.loads(raw)
         except ValueError:
-            raise Refused("the server did not answer in JSON, so the DevTool on it "
-                          "is missing or older than `lcdev json`: %s" % raw[:200])
+            # Measured: a command that throws an Error inside the server comes back
+            # as "Error executing: ... (java.lang.StackOverflowError)".
+            raise Refused("the server did not answer in JSON: %s. Either the "
+                          "command threw inside the server, or the DevTool on it "
+                          "is missing or older than `lcdev json`" % raw[:200])
 
     def start(self):
         if self.running():

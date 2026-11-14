@@ -126,7 +126,7 @@ with three storeys and no roof. With the roof as a fourth level it generated who
 | Way | Command | Good for |
 |---|---|---|
 | Vanilla commands | `at <plot> fill ...`, `at <plot> setblock ...` | A few boxes |
-| A file of commands | `at <plot> lcdev script <file>` | Many commands. One a line, in plot coordinates, from `config/lostcitiesdevtool/scripts/`. Stops at the first line that fails and names it |
+| A file of commands | `at <plot> lcdev script <file>` | Many commands. One a line, in plot coordinates, from `config/lostcitiesdevtool/scripts/`. Stops at the first line that fails and names it. A script may run a script, 8 deep |
 | A text building | `at <plot> lcdev schem place <file>` | A whole building written as rows of characters. Also takes `.schem` and `.nbt` from `config/lostcitiesdevtool/schematics/` |
 
 A command sent by `cmd` or `at` is refused over 1,400 bytes. Put longer work in a
@@ -256,8 +256,14 @@ A sample is one generated copy of a building:
 | `chunkX`, `chunkZ`, `groundY` | Where it stands |
 | `floors`, `cellars` | What Lost Cities gave it. `floors` is the levels less one |
 | `parts` | The part drawn on each level, bottom first |
-| `counts`, `blocks` | The blocks that generated |
+| `blocks` | How many blocks generated |
+| `counts` | The twelve commonest of them. The `look` below gives every one |
 | `look` | The `lcdev look` command for its box. Run it under `execute in lostcities:lostcity run` |
+
+Only the first chunk of each building is generated, 64 chunks at most, so
+`verify` is quick: measured on chunks that did not exist yet, the command took 5
+seconds at radius 8 and 8 seconds at radius 32. The restart round it is the slow
+part.
 
 The city mixes the pack's buildings with Lost Cities' own. Measured: one townhouse
 at factor 1.0 was chosen for 61 of 216 built chunks.
@@ -316,7 +322,7 @@ uninstall                                      after a stop, when done
 | `port 25565, this server's game port, is held by another program` | Another server is running on this machine | Stop it, or change `server-port` |
 | `a server holds this world and does not answer RCON` | It is still starting or stopping | Wait and try again |
 | `a server answers RCON on port 25575 and does not hold the world` | Another server has the same RCON port and password. Nothing was sent to it | Give this server its own `rcon.port` |
-| `the server did not answer in JSON` | The DevTool on the server is missing or too old | Install the DevTool this file came with |
+| `the server did not answer in JSON` | The command threw inside the server, and the text after the colon says what. Or the DevTool on the server is missing or too old | Read the text. Install the DevTool this file came with |
 | `a command over RCON is at most 1400 bytes` | The command is too long | Use a script or a text building |
 | `the server is running. Stop it first` | `install` or `uninstall` with the server up | `stop`, or use `verify`, which stops it itself |
 | `the pack has no profile` | The pack was exported with `plot`, which writes one building alone | Export the whole workshop: `lcdev export <pack> -f` |
