@@ -2,6 +2,7 @@ package com.rinkynooble.lostcitiesdevtool.schem;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.AABB;
@@ -62,17 +63,18 @@ public final class Views {
      *
      * @return each file written, by name
      */
-    public static Map<String, Path> write(BlockVolume volume, Path folder)
+    public static Map<String, Path> write(BlockVolume volume, Path folder, Style style)
             throws IOException {
         Files.createDirectories(folder);
         int longest = Math.max(volume.sizeY, Math.max(volume.sizeX, volume.sizeZ));
-        int scale = Math.max(2, Math.min(12, TARGET / Math.max(1, longest)));
+        int scale = style.scaleFor(longest, TARGET);
+        Map<Block, Integer> colours = style.colours();
 
         Map<String, Path> written = new LinkedHashMap<>();
         Map<Side, BufferedImage> images = new LinkedHashMap<>();
         Map<BlockState, Face[]> faces = new HashMap<>();
         for (Side side : Side.values()) {
-            BufferedImage image = draw(volume, side, scale, faces);
+            BufferedImage image = draw(volume, side, scale, faces, colours);
             images.put(side, image);
             Path file = folder.resolve(side.name().toLowerCase(java.util.Locale.ROOT)
                     + ".png");
@@ -83,6 +85,76 @@ public final class Views {
         ImageIO.write(sheet(images, scale), "png", sheet.toFile());
         written.put("sheet", sheet);
         return written;
+    }
+
+    /**
+     * How the pictures are drawn, where the caller has a say.
+     *
+     * @param scale   pixels to a block, or 0 to fit the picture to a size that
+     *                reads well
+     * @param colours a caller's own colour for a block, used in place of its map
+     *                colour. A map colour is what a paper map would use, and for a
+     *                mod's blocks that is often nothing like the texture: grey
+     *                paving drawn olive, and every piece of furniture the pale
+     *                blue of a block with no map colour at all
+     */
+    public record Style(int scale, Map<Block, Integer> colours) {
+
+        /** The most pixels one side of a picture may run to. */
+        public static final int LONGEST = 4096;
+
+        public static final Style DEFAULT = new Style(0, Map.of());
+
+        int scaleFor(int blocks, int target) {
+            int most = Math.max(1, LONGEST / Math.max(1, blocks));
+            return scale > 0 ? Math.min(scale, most)
+                    : Math.max(2, Math.min(12, target / Math.max(1, blocks)));
+        }
+    }
+
+    /**
+     * The layer of a level to look down from so that its ceiling is not all that
+     * shows.
+     *
+     * <p>Lost Cities stacks levels of six, and where the next level's floor is the
+     * ceiling the whole level is the room. A building drawn with its ceiling in
+     * the level's own top layer shows a plan that is one flat square, reported
+     * from a furnished bungalow. So from the top layer down, a layer that covers
+     * more than half of what stands open in the layer under it is a lid, and the
+     * plan is taken from under it.
+     */
+    private static int underTheLid(BlockVolume v, int from) {
+        int top = Math.min(v.sizeY - 1, from + 5);
+        for (int y = top; y > from; y--) {
+            int open = 0;
+            int covered = 0;
+            for (int z = 0; z < v.sizeZ; z++) {
+                for (int x = 0; x < v.sizeX; x++) {
+                    if (!v.get(x, y - 1, z).isAir() || !inLevel(v, x, z, from, top)) {
+                        continue;
+                    }
+                    open++;
+                    if (!v.get(x, y, z).isAir()) {
+                        covered++;
+                    }
+                }
+            }
+            if (open == 0 || covered * 2 <= open) {
+                return y;
+            }
+        }
+        // Every layer lidded the one under it: nothing to look into, so the top.
+        return top;
+    }
+
+    /** Whether a column holds anything at all between two layers. */
+    private static boolean inLevel(BlockVolume v, int x, int z, int from, int to) {
+        for (int y = from; y <= to; y++) {
+            if (!v.get(x, y, z).isAir()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -107,26 +179,28 @@ public final class Views {
      * down into one level from just under the next one's floor, the way a floor
      * plan is drawn.
      *
-     * @param cut the layer of each level to look down from, 0 to 5. 5 is the whole
-     *            level. Lower leaves out a ceiling built inside the level
+     * @param cut the layer of each level to look down from, 0 to 5, where 5 is the
+     *            whole level. Below 0, each level is looked at from under its lid
      * @return each level, lowest first, and the sheet under the name {@code plans}
      *         in {@code written}
      */
     public static List<Plan> plans(BlockVolume volume, Path folder, int cut,
-                                   Map<String, Path> written) throws IOException {
+                                   Style style, Map<String, Path> written)
+            throws IOException {
         Files.createDirectories(folder);
-        int scale = Math.max(2, Math.min(12, 480 / Math.max(1,
-                Math.max(volume.sizeX, volume.sizeZ))));
+        int scale = style.scaleFor(Math.max(volume.sizeX, volume.sizeZ), 480);
+        Map<Block, Integer> colours = style.colours();
         Map<BlockState, Face[]> faces = new HashMap<>();
         List<Plan> plans = new java.util.ArrayList<>();
         List<BufferedImage> images = new java.util.ArrayList<>();
         for (int from = 0, index = 0; from < volume.sizeY; from += 6, index++) {
-            int to = Math.min(volume.sizeY - 1, from + cut);
+            int to = cut >= 0 ? Math.min(volume.sizeY - 1, from + cut)
+                    : underTheLid(volume, from);
             BlockVolume level = volume.slice(from, to);
             int blocks = level.solid();
             Path file = null;
             if (blocks > 0) {
-                BufferedImage image = draw(level, Side.TOP, scale, faces);
+                BufferedImage image = draw(level, Side.TOP, scale, faces, colours);
                 file = folder.resolve("plan-" + index + ".png");
                 ImageIO.write(image, "png", file.toFile());
                 images.add(image);
@@ -287,7 +361,8 @@ public final class Views {
 
     /** One view, {@code scale} pixels to a block. */
     static BufferedImage draw(BlockVolume v, Side side, int scale,
-                              Map<BlockState, Face[]> faces) {
+                              Map<BlockState, Face[]> faces,
+                              Map<Block, Integer> colours) {
         boolean top = side == Side.TOP;
         int across = top || side == Side.NORTH || side == Side.SOUTH ? v.sizeX : v.sizeZ;
         int down = top ? v.sizeZ : v.sizeY;
@@ -309,7 +384,7 @@ public final class Views {
                 Face face = d == depth ? WHOLE : face(first, side, scale, faces);
                 if (face.whole()) {
                     int colour = d == depth ? behind
-                            : shade(colourOf(first), near(d, 0, depth));
+                            : shade(colourOf(first, colours), near(d, 0, depth));
                     for (int py = 0; py < scale; py++) {
                         for (int px = 0; px < scale; px++) {
                             image.setRGB(col * scale + px, row * scale + py, colour);
@@ -332,7 +407,7 @@ public final class Views {
                             if (in < 0) {
                                 continue;
                             }
-                            colour = shade(colourOf(state), near(e, in, depth));
+                            colour = shade(colourOf(state, colours), near(e, in, depth));
                             break;
                         }
                         image.setRGB(col * scale + px, row * scale + py, colour);
@@ -441,7 +516,11 @@ public final class Views {
     }
 
     /** The colour a map draws a block in, or a pale blue for one a map leaves out. */
-    static int colourOf(BlockState state) {
+    static int colourOf(BlockState state, Map<Block, Integer> colours) {
+        Integer own = colours.get(state.getBlock());
+        if (own != null) {
+            return own;
+        }
         MapColor colour = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         return colour == MapColor.NONE ? SEE_THROUGH : colour.col;
     }

@@ -320,9 +320,10 @@ if not halls:
 elif (whole.get("chunksX"), whole.get("chunksZ")) != (2, 1) or whole.get(
         "counts", {}).get("minecraft:lapis_block", 0) < 12 * 92 // 2:
     fail("the generated hall is not two chunks of lapis: %s" % whole)
-if ours and sample.get("commandBlocks") != 0:
-    fail("a generated sample with no command block in it does not count 0: %s"
-         % sample.get("commandBlocks"))
+if ours and (sample.get("commandBlocks"), sample.get("commandBlocksRun")) != (0, 0):
+    fail("a generated sample with no command block in it does not count 0 of "
+         "them and 0 run: %s, %s" % (sample.get("commandBlocks"),
+                                     sample.get("commandBlocksRun")))
 
 
 def uncovered(buildings, most):

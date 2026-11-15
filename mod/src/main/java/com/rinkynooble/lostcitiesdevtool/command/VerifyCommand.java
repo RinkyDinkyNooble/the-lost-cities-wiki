@@ -442,6 +442,7 @@ public final class VerifyCommand {
                 span[1] - span[0] + 1, h * 16);
         sample.addProperty("blocks", volume.solid());
         sample.addProperty("commandBlocks", volume.commandBlocks());
+        sample.addProperty("commandBlocksRun", volume.commandBlocksRun());
         JsonObject counts = new JsonObject();
         volume.counts().entrySet().stream().limit(12)
                 .forEach(e -> counts.addProperty(e.getKey(), e.getValue()));

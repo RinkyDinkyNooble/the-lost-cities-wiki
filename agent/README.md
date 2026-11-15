@@ -1,6 +1,6 @@
 # Building for Lost Cities from a program
 
-For an AI or a script that has a shell and no game window. `lcdev.py` drives a
+For a script, or any program, that has a shell and no game window. `lcdev.py` drives a
 Forge 1.20.1 server that has Lost Cities and the DevTool on it: build on a plot,
 look at it, export it as a pack, generate a city from the pack, and look at what
 generated. Every number on this page was measured on Lost Cities 7.5.6.
@@ -70,6 +70,12 @@ in the middle of the first one's. Take a lock of your own round a loop.
 
 So a check of a file against the world (`schem place`, `look`, `diff`) costs
 seconds on a server that is already up. Only a changed pack costs a start.
+Reported from a server left up for a whole session: one second to place and
+read back 600 blocks, and one second for 1,200 blocks of 154 kinds.
+
+A server left up cannot share its folder with anything that deletes the world.
+A generation test that starts from a fresh `world/` each run needs a server
+folder of its own, with its own ports.
 
 ## The reply
 
@@ -227,8 +233,9 @@ ignored on the way back in:
 
 ## Looking
 
-`at <plot> lcdev look [name] [cut=<n>]`, or
-`cmd lcdev look <x1> <y1> <z1> <x2> <y2> <z2> [name] [cut=<n>]` for any box.
+`at <plot> lcdev look [name] [cut=<n>] [scale=<n>]`, or
+`cmd lcdev look <x1> <y1> <z1> <x2> <y2> <z2> [name] [cut=<n>] [scale=<n>]` for
+any box.
 Files go in `config/lostcitiesdevtool/views/<name>/`, and their paths are in
 `data.images`, `data.plans` and `data.text`.
 
@@ -255,9 +262,25 @@ six layers of the box.
 | `blocks` | How many blocks stand in them. A level with none has no `image` |
 | `image` | The picture |
 
-`cut=<n>` looks down from layer `n` of each level, 0 to 5. The default is 5, the
-whole level. A building whose ceiling is built into the top of a level hides its
-rooms under it: `cut=4` leaves that layer out.
+Without `cut=`, each level is looked at from under its ceiling: from the top
+layer down, a layer that covers more than half of what stands open in the layer
+under it is taken for a lid and left out. So a level whose ceiling is the next
+level's floor is shown whole, and one with its ceiling in its own top layer is
+shown from the layer under it. `toY` says which layer that was. `cut=<n>` looks
+down from layer `n` of every level, 0 to 5, whatever is there.
+
+### Scale and colours
+
+| Word or file | Does |
+|---|---|
+| `scale=<n>` | Pixels to a block, 1 to 64, for every picture. A picture is held to 4,096 pixels a side, so a large box is drawn smaller than asked. Without it a picture is fitted: 12 pixels a block for one chunk |
+| `config/lostcitiesdevtool/colours.json` | A block id to `"#RRGGBB"`, as in `{"mymod:grey_paving": "#8A8A8A"}`. Read on every `look`. A block in it is drawn in that colour and not its map colour |
+
+A map colour is what a paper map draws a block in. For a mod's blocks it is
+often nothing like the texture, and a block with no map colour at all is the
+same pale blue as glass, so furniture reads only by its outline. A table of
+measured colours makes a plan readable. `data.colours` says how many blocks the
+table gave a colour and which of its ids are not blocks.
 
 For a box that is not cut in levels of six, a ship's decks say, look at each
 deck as a box of its own, from its floor to under its ceiling: `top.png` of that
@@ -277,9 +300,12 @@ generation changed.
 A plot's picture is as tall as its levels, so a building 21 high is drawn 24 high
 with three empty layers above it.
 
-`data.commandBlocks` is how many command blocks stand in the box. A building
-that finishes itself with command blocks still holds them until its chunk has
-ticked, so a generated copy that counts any was read before it was done.
+`data.commandBlocks` is how many command blocks stand in the box, and
+`data.commandBlocksRun` how many of them have fired at least once. A building
+that finishes itself with command blocks holds them until its chunk has ticked:
+`commandBlocks` above `commandBlocksRun` is a copy read before it was done.
+The two equal and above 0 is a copy whose commands ran and left the block
+standing, or could not do what they say.
 
 ## What a person changed
 
@@ -290,41 +316,86 @@ clipboard somebody copied before their last change.
 | Command | Compares |
 |---|---|
 | `at <plot> lcdev diff` | The plot with how it stood when `import` or `schem place` last filled it |
-| `at <plot> lcdev diff <file> [corner] [y=<n>]` | The plot with a file, set down where `schem place` with the same words would set it |
-| `cmd execute in <dimension> run lcdev diff <file> <x> <y> <z>` | Any box with a file whose lowest north west corner is at that block, which is where `/place template` puts one |
+| `at <plot> lcdev diff <file> [corner] [y=<n>] [name=<folder>]` | The plot with a file, set down where `schem place` with the same words would set it |
+| `cmd execute in <dimension> run lcdev diff <file> <x> <y> <z> [name=<folder>]` | Any box with a file whose lowest north west corner is at that block, which is where `/place template` puts one |
+
+**It reads from the file, or from the plot as it was, to the world as it
+stands.** `was` is the first and `now` the second, and the reply says which is
+which. So `added` is a block the world has and the file does not. Run before
+placing a new file over an older build, `added` is what only the old build has.
 
 | In `data` | Holds |
 |---|---|
+| `was`, `now` | What was compared with what, in words |
+| `baseline` | With no file: `filled`, `filledBy` and `filledFrom`, when the plot was filled, by `import` or `schem place`, and from which asset or file |
 | `changed` | How many cells differ |
 | `byKind` | How many of each kind |
+| `byLevel` | How many on each level of six, counted from the bottom. One level changed is a touch-up of a storey; every level is a rebuild |
 | `sideEffects` | How many look like use and not building |
 | `cells` | The first 200. `listed` is how many that is |
-| `file` | `diff.json`, which holds every cell |
+| `file` | `diff.json`, which holds every cell. In `views/<plot>/`, or `views/<the file's name>/` for a box, or `views/<folder>/` with `name=`. Three boxes compared with one file need three names |
 | `notes` | The notes left in the box |
 
 | In a cell | Holds |
 |---|---|
 | `x`, `y`, `z` | From the box's corner: east, up, south. On a plot these are the `~x ~y ~z` of `at` |
 | `kind` | `added`, `removed`, `block` (another block), `state` (the same block turned or reshaped), `tag` (the same state, other data) |
-| `was`, `now` | The block with its state, as a command takes it |
+| `was`, `now` | The block with every property of its state, as a command takes it and as an export's palette writes it |
+| `properties` | When the block is the same and its state is not: each property that differs, as `{"shape": ["straight", "outer_left"]}` |
 | `wasTag`, `nowTag` | The block entity's data, when it differs |
 | `wasLootTable`, `nowLootTable` | The loot table on each side, when there is one |
 | `sideEffect` | `opened`: a container that had a loot table and has none now, so somebody looked in it and it holds what it rolled. `toggled`: only `open`, `powered`, `lit` or `triggered` differs, as on a door left open. Absent on a change somebody built |
 
-Against a file, a block entity matches when the world holds what the file asks
-for: the game adds keys of its own, and a command block arrives in the workshop
-with `auto` off. Measured: a door, a chest with a loot table and a command block
-set to run, pasted and untouched, differ from their file in 0 cells.
+**Against a file, the world is held to what the file asks for and no more.**
+With no file, two readings of the world are compared whole.
+
+| In the file | Matches when |
+|---|---|
+| A state in a text building, as `oak_leaves[persistent=true]` | The block is the same and the properties the text names are. A leaf's `distance` and a pane's joins are the game's, and a generated copy has them set. Measured: with the leaf's distance changed 0 cells, with `persistent` changed 1 |
+| A state in a `.schem` or a `.nbt` | The whole state is the same. Those files write every property |
+| A block entity's data | Every key the file gives is there with that value. The game adds keys of its own |
+| A number | Its value is the same, whatever width it was written in: `powered:0` matches the game's `0b` |
+| `auto` | Always. A command block arrives in the workshop with `auto` off |
+
+One thing a number written with no width can still do: the game itself reads
+some keys only in the type it writes them in. A command block given
+`TrackOutput:0` ignores it and keeps `1b`, and `diff` reports the cell, rightly.
+Write those as `0b`.
+
+Measured: a door, a chest with a loot table and a command block set to run,
+pasted and untouched, differ from their file in 0 cells.
+
+A door cannot be opened by one `setblock`: each half takes `open` from the other
+as it is set, so the command is refused as changing nothing. Take the upper half
+away, set the lower one open, then the upper one.
 
 `diff` with no file needs the plot to have been filled by build dev3 or later.
 A plot filled before that answers `ok: false`; import or paste it again, or
 compare it with a file.
 
-**`export` writes the same list beside the pack**, as `changes.json` in the
-export's folder, with its path in `data.changes`: for each plot that was filled
-by an import or a paste, the cells changed since, up to 5,000 a plot, and its
-notes. `noBaseline` lists the plots it had nothing to compare with. So an
-export a person sends already says which sixteen cells of 7,200 are theirs.
+### `changes.json`, beside every export
+
+`export` writes the same list as `changes.json` in the export's folder, next to
+`pack.mcmeta`, with its path in `data.changes`. So an export a person sends
+already says which sixteen cells of 7,200 are theirs.
+
+| In the file | Holds |
+|---|---|
+| `plots` | One entry for each exported plot that was filled by an `import` or a `schem place` |
+| In an entry | `plot`, `name`, then `filled`, `filledBy`, `filledFrom`: when it was filled, by which command, from which asset or file. The export may reach its reader days after the design moved on, and this says which version it started from |
+| | `changed`, `byKind`, `byLevel`, `sideEffects`, `cells` (up to 5,000) and `notes`, as `diff` gives them |
+| `noBaseline` | The exported plots that were filled before this was kept, or built by hand. They are not compared at all, so nothing is said about them |
+| `changed` | The cells over all plots |
+
+Everything is compared: the block, every property of its state, and all of a
+block entity's data. A container somebody filled, emptied or opened is a cell
+of kind `tag`. `was` is the block as the game held it after the import, which
+can differ from the asset: a stair at a corner reads `shape=outer_left` there
+where the part says straight, and that is what the person saw.
+
+The file is written when at least one exported plot has something to compare
+with. It is beside the pack and not of it: the game ignores it, and `install`
+copies only `data` and `pack.mcmeta`.
 
 ### Handing over a touch-up that is not on a plot
 
@@ -507,10 +578,18 @@ uninstall                                      after a stop, when done
 
 ## What changed, build by build
 
-The build is the number after `dev` in the jar's name.
+A dev build is the number after `dev` in the jar's name. The release is
+`3.3.0-7.5`.
 
 | Build | Changed for a caller |
 |---|---|
+| 3.3.0-7.5 | Against a file, `diff` holds the world to what the file asks for: the properties a text building names, and a number by its value. A leaf's `distance` and a pane's joins in a generated copy are no longer changes |
+| | `diff` answers with `was` and `now`, `byLevel`, and `properties` in a cell. With no file it gives `baseline`: when, how and from what the plot was filled |
+| | `diff ... name=<folder>` says where `diff.json` goes |
+| | `changes.json` carries `filled`, `filledBy`, `filledFrom` and `byLevel` for each plot, and says what is compared |
+| | A plan is taken from under a level's ceiling without `cut=` |
+| | `look ... scale=<n>`, and `colours.json` for a caller's own colours |
+| | `commandBlocksRun` beside `commandBlocks`, in `look` and in a sample |
 | dev3 | `lcdev diff`: the cells a person changed, against a file or against how the plot was last imported or pasted |
 | | `export` writes `changes.json` beside the pack: what changed on each plot since it was filled |
 | | `look` writes a plan of every level, `plan-<n>.png` and `plans.png`, and takes `cut=<n>` |
@@ -537,9 +616,13 @@ The build is the number after `dev` in the jar's name.
 - The driver ran on Windows only.
 - Roads, bridges, parks and the other rows were not built end to end. Buildings,
   one multibuilding and one street part were.
-- `diff` was measured on a plot and on a box in the workshop. Against a
-  generated city, and with a file saved by another tool, it was not run.
+- `diff` was measured here on a plot and on a box in the workshop. Against a
+  generated copy it was run by its first users and not here, and with a file
+  saved by another tool it was not run.
 - A note left by a player looking at a block. Every note here was left by
   position.
-- A plan was looked at on a tower with one room. Whether `cut=5` or `cut=4` reads
-  better on a furnished building was not measured.
+- Which layer a plan is taken from was measured on two rooms built for the
+  check, one with a ceiling in its own level and one without. Reported from a
+  furnished bungalow: under the ceiling reads, and from the ceiling shows a
+  white square.
+- `colours.json` was measured on one block. A table of thousands was not timed.

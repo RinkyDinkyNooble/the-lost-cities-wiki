@@ -415,7 +415,7 @@ public final class SchemCommand {
         }
         // What the plot is compared with from here on: /lcdev diff, and the
         // changes an export lists.
-        Baselines.save(source.getServer(), level, plot);
+        Baselines.save(source.getServer(), level, plot, "schem place", name);
 
         if (Reply.capturing()) {
             Reply.data("plot", plot.id());

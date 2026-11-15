@@ -3,7 +3,7 @@
 Every `/lcdev` command, what each argument means, and what it does to your world.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    `/lcdev` comes from [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool), described here as of **3.1.2-7.5** and **3.2.0**. `3.1.2-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands are the same in all three. 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    `/lcdev` comes from [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool), described here as of **3.3.0-7.5** and **3.2.0**. `3.3.0-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands on this page are the same in all three. `3.3.0-7.5` adds the ones on [Building From a Console or a Script](scripting.md). 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 
@@ -43,6 +43,10 @@ writes tens of thousands of blocks, and reads and writes files beside your world
 | `/lcdev mark <key> <value>` | Attach a palette key to the block you are looking at |
 | `/lcdev export <name> [plot] [notags] [-f]` | Compile the workshop, or one plot, into a datapack |
 | `/lcdev import <worldstyle> [keep] [run]` | Paste a loaded pack into the workshop |
+
+`3.3.0-7.5` adds `at`, `json`, `script`, `schem`, `look`, `diff`, `note`, `verify`,
+`findings` and `profile`, which need no player. They are on
+[Building From a Console or a Script](scripting.md).
 
 ## On a server
 
@@ -103,7 +107,7 @@ structure, is what you get by saying it once.
 
 | To say | Use |
 |---|---|
-| This building is 4 storeys | `/lcdev plot set floors 4` |
+| This building is 4 storeys: a ground floor and three above it | `/lcdev plot set floors 3` |
 | The north-east chunk of it is 6 | `/lcdev plot setchunk 1 0 floors 6` |
 | The ground floor everywhere uses a different palette | `/lcdev plot setlevel 0 palette part` |
 | Which of those applies to chunk 1,0 on the ground floor | `/lcdev plot resolve 1 0 0` |
@@ -268,6 +272,11 @@ so the three cannot drift apart.
 /lcdev plot set citystyles mycity,othercity
 /lcdev plot clear tops
 ```
+
+**A top is another part for the highest level, not a roof set above it.** Lost Cities
+draws one part on a level. Measured on 7.5.6: a building of three storeys with its roof
+given as a top generated with three storeys and no roof, and with the roof built as a
+fourth level it generated whole.
 
 A list value is comma separated. `/lcdev plot get` with no key prints everything the
 plot has; with a key it prints that one. `/lcdev plot file` gives you the path to the
@@ -605,7 +614,8 @@ simply never read, and the setting silently does nothing. `cityChance` lives in
 
 ## What differs by version
 
-The commands are the same in every file. On NeoForge, three things depend on the Lost Cities version:
+The commands on this page are the same in every file. The ones on
+[Building From a Console or a Script](scripting.md) are in `3.3.0-7.5` only. On NeoForge, three things depend on the Lost Cities version:
 
 | What | Applies on | On older versions |
 |---|---|---|
@@ -624,6 +634,7 @@ Two things depend on the Minecraft version:
 
 ## See also
 
+- [Building From a Console or a Script](scripting.md), for the commands that need no player
 - [Licences in a Pack](licences.md), where the file goes and what an import and an export do with it
 - [Testing and Debugging Commands](commands.md), for Lost Cities' own `/lostcities`
 - [Editing and Tooling](editing.md), for the in-world part editor

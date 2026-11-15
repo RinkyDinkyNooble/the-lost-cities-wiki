@@ -75,6 +75,7 @@ import os
 import shutil
 import struct
 import sys
+import time
 import zlib
 
 sys.path.insert(0, "testrig")
@@ -408,6 +409,23 @@ write_json("used.json", {
                 "k": {"block": "minecraft:command_block[conditional=false,facing=up]",
                       "nbt": "{Command:\"say hi\",auto:1b}"}},
     "layers": [["#####", "#c.k#", "##d##"], ["#####", "#...#", "##D##"]]})
+# A file as a program writes one: a state with one property named and the rest
+# left to the game, and numbers in a block entity's data with no width to them.
+write_json("named.json", {
+    "palette": {"l": "minecraft:oak_leaves[persistent=true]",
+                "s": "minecraft:oak_stairs[facing=east]",
+                "k": {"block": "minecraft:command_block",
+                      "nbt": "{Command:\"say hi\",auto:1,powered:0}"}},
+    "layers": [["ls.k"]]})
+# A room with its ceiling in its own top layer, and one gold block on its floor.
+write_json("lid.json", {
+    "palette": {"#": "minecraft:stone_bricks", "g": "minecraft:gold_block"},
+    "layers": [["#####"] * 5,
+               ["#####", "#...#", "#.g.#", "#...#", "#####"],
+               ["#####", "#...#", "#...#", "#...#", "#####"], 2, 2, 0]})
+COLOURS = os.path.join(CONFIG, "colours.json")
+if os.path.isfile(COLOURS):
+    os.remove(COLOURS)
 short = json.loads(json.dumps(TOWER))
 short["layers"][1][2] = "#..#"
 write_json("short.json", short)
@@ -978,6 +996,7 @@ try:
         reply = ask(con, "lcdev at %s lcdev export schemcheck2 plot -f" % P[6])
         path = reply["data"].get("changes", "")
         doc = json.load(io.open(path, encoding="utf-8")) if os.path.isfile(path) else {}
+        listed_changes = doc
         mine = [p for p in doc.get("plots", []) if p.get("plot") == P[6]]
         print("   export: ok %s, changedCells %s, changes.json plots %s" % (
             reply["ok"], reply["data"].get("changedCells"),
@@ -1093,6 +1112,141 @@ try:
                     % (WORKSHOP, x6 + 2, BASE, z6 + 2))
         if reply["ok"] is not False:
             fail("clearing a note that is not there was not refused")
+
+        # --------------------------------------------------------------- 19
+        print("19. against a file, only what the file asks for")
+        ask(con, "lcdev at %s lcdev schem place named.json corner" % P[4])
+        reply = ask(con, "lcdev at %s lcdev diff named.json corner" % P[4])
+        print("   just pasted: changed %s, %s" % (
+            reply["data"].get("changed"),
+            [(c.get("kind"), c.get("nowTag", "")[:60]) for c in changes(reply).values()]))
+        if reply["data"].get("changed") != 0:
+            fail("a command block whose numbers the file wrote with no width "
+                 "differs from the one the game holds: %s" % sorted(changes(reply)))
+        con.command("lcdev at %s setblock ~ ~ ~ minecraft:oak_leaves"
+                    "[persistent=true,distance=3]" % P[4])
+        reply = ask(con, "lcdev at %s lcdev diff named.json corner" % P[4])
+        print("   a property the file did not name, changed: %s" % reply["data"].get(
+            "changed"))
+        if (0, 0, 0) in changes(reply):
+            fail("a leaf the file asked to be persistent is reported for its "
+                 "distance, which the file did not name")
+        con.command("lcdev at %s setblock ~ ~ ~ minecraft:oak_leaves"
+                    "[persistent=false,distance=3]" % P[4])
+        reply = ask(con, "lcdev at %s lcdev diff named.json corner name=asked" % P[4])
+        got = changes(reply)
+        print("   a property it did name, changed: %s, was %r, now %r, file %s" % (
+            got.get((0, 0, 0), {}).get("properties"), reply["data"].get("was"),
+            reply["data"].get("now"),
+            reply["data"].get("file", "").replace("\\", "/")[-22:]))
+        if sorted(got) != [(0, 0, 0)] or got[(0, 0, 0)].get("properties") != {
+                "distance": ["7", "3"], "persistent": ["true", "false"]}:
+            fail("a leaf no longer persistent is not the one change, with the "
+                 "properties that differ: %s" % got)
+        if "named.json" not in str(reply["data"].get("was")) or "plot" not in str(
+                reply["data"].get("now")):
+            fail("diff does not say that it reads from the file to the plot")
+        if not reply["data"].get("file", "").replace("\\", "/").endswith(
+                "views/asked/diff.json"):
+            fail("name= did not say where diff.json is written")
+        four = by_id[P[4]]
+        reply = ask(con, "execute in %s run lcdev diff named.json %d %d %d name=there"
+                    % (WORKSHOP, four["chunkX"] * 16, BASE, four["chunkZ"] * 16))
+        if sorted(changes(reply)) != [(0, 0, 0)] or not reply["data"].get(
+                "file", "").replace("\\", "/").endswith("views/there/diff.json"):
+            fail("diff at three coordinates did not take name=: %s %s" % (
+                reply["data"].get("file"), why(reply)))
+        reply = ask(con, "execute in %s run lcdev diff named.json %d %d %d loose"
+                    % (WORKSHOP, four["chunkX"] * 16, BASE, four["chunkZ"] * 16))
+        if reply["ok"] is not False:
+            fail("diff at three coordinates took a word it does not have")
+        con.command("lcdev at %s setblock ~5 ~7 ~5 minecraft:gold_block" % P[5])
+        reply = ask(con, "lcdev at %s lcdev diff" % P[5])
+        kept = reply["data"].get("baseline", {})
+        print("   the tower: byLevel %s, filled %s by %s from %s" % (
+            reply["data"].get("byLevel"), kept.get("filled"), kept.get("filledBy"),
+            kept.get("filledFrom")))
+        if reply["data"].get("byLevel") != {"0": 4, "1": 1}:
+            fail("four changes on the first level and one on the second are not "
+                 "counted by level: %s" % reply["data"].get("byLevel"))
+        if (kept.get("filledBy"), kept.get("filledFrom")) != (
+                "schem place", "tower.json") or len(str(kept.get("filled"))) < 19:
+            fail("diff since a paste does not say when and from what the plot was "
+                 "filled: %s" % kept)
+        if mine and (mine[0].get("filledFrom") != "used.json" or mine[0].get(
+                "byLevel") != {"0": 4} or "block entity" not in listed_changes.get(
+                    "about", "")):
+            fail("changes.json does not say from what the plot was filled, count "
+                 "by level, and say that a block entity's data is compared")
+
+        # --------------------------------------------------------------- 20
+        print("20. a ceiling, a scale and a caller's colours")
+        ask(con, "lcdev at %s lcdev schem place lid.json corner" % P[7])
+        shown, _ = looked(con, P[7])
+        plans = shown.get("plans", [])
+        first = plans[0].get("image", "") if plans else ""
+        print("   a room with a ceiling: plan 0 is layers %s to %s" % (
+            plans[0].get("fromY") if plans else None,
+            plans[0].get("toY") if plans else None))
+        if not plans or plans[0].get("toY") != 4:
+            fail("a level whose top layer is a ceiling is not looked at from "
+                 "under it")
+        elif cell(first, 2, 2) == cell(first, 0, 0):
+            fail("the plan of a room with a ceiling does not show the gold block "
+                 "on its floor")
+        reply = ask(con, "lcdev at %s lcdev look lidded cut=5 scale=20" % P[7])
+        lidded = reply["data"].get("plans", [{}])[0].get("image", "")
+        top = reply["data"].get("images", {}).get("top", "")
+        width = read_png(top)[0] if os.path.isfile(top) else None
+        print("   cut=5 scale=20: plan 0 to layer %s, top.png %s pixels across" % (
+            reply["data"].get("plans", [{}])[0].get("toY"), width))
+        if not os.path.isfile(lidded) or read_png(lidded)[0] != 320 or width != 320:
+            fail("scale=20 did not draw a plot 16 across at 320 pixels")
+        else:
+            w, _, rows = read_png(lidded)
+            if rows[2 * 20 + 10][2 * 20 + 10] != rows[10][10]:
+                fail("cut=5 did not look down from the ceiling when asked to")
+        reply = ask(con, "lcdev at %s lcdev look scale=99" % P[7])
+        if reply["ok"] is not False or "scale" not in why(reply):
+            fail("scale=99 was not refused")
+        io.open(COLOURS, "w", encoding="utf-8", newline="\n").write(json.dumps(
+            {"minecraft:stone_bricks": "#123456", "no:such_block": "#000000"}))
+        try:
+            reply = ask(con, "lcdev at %s lcdev look tinted" % P[7])
+        finally:
+            os.remove(COLOURS)
+        tinted = reply["data"].get("plans", [{}])[0].get("image", "")
+        table = reply["data"].get("colours", {})
+        # The top of a wall: the nearest thing to the eye whichever layer the
+        # plan is taken from, so drawn in the colour as given.
+        pixel = cell(tinted, 0, 0) if os.path.isfile(tinted) else None
+        print("   colours.json: %s blocks, not blocks %s, stone bricks drawn %s"
+              % (table.get("blocks"), table.get("notBlocks"), pixel))
+        if table.get("blocks") != 1 or table.get("notBlocks") != ["no:such_block"]:
+            fail("look does not say how many colours it took and which ids are "
+                 "not blocks")
+        if pixel is None or tuple(pixel[:3]) != (0x12, 0x34, 0x56):
+            fail("a block given a colour in colours.json is not drawn in it: %s"
+                 % (pixel,))
+        six_x, six_z = six["chunkX"] * 16, six["chunkZ"] * 16
+        con.command("execute in %s run forceload add %d %d" % (WORKSHOP, six_x, six_z))
+        before = looked(con, P[6])[0]
+        con.command("lcdev at %s setblock ~4 ~ ~1 minecraft:redstone_block" % P[6])
+        ran = None
+        for _ in range(10):
+            time.sleep(1)
+            ran = looked(con, P[6])[0]
+            if ran.get("commandBlocksRun"):
+                break
+        con.command("execute in %s run forceload remove %d %d" % (WORKSHOP, six_x,
+                                                                  six_z))
+        print("   command blocks: %s standing, %s run before it was powered, %s "
+              "after" % (ran.get("commandBlocks"), before.get("commandBlocksRun"),
+                         ran.get("commandBlocksRun")))
+        if before.get("commandBlocksRun") != 0 or ran.get("commandBlocksRun") != 1 \
+                or ran.get("commandBlocks") != 1:
+            fail("look does not tell a command block that has run from one that "
+                 "has not")
 finally:
     try:
         with Rcon(port=25575, password="lcwiki") as con:

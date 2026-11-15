@@ -47,6 +47,15 @@ public final class Folders {
         return config().resolve("scripts");
     }
 
+    /**
+     * A caller's own colour for each block, for the pictures {@code /lcdev look}
+     * draws. A map colour is what a map would draw a block in, which for a mod's
+     * blocks is often nothing like its texture.
+     */
+    public static Path colours() {
+        return config().resolve("colours.json");
+    }
+
     /** What {@code /lcdev look} writes: a plot as text and as pictures. */
     public static Path views() {
         return config().resolve("views");

@@ -63,7 +63,12 @@ public final class DiffCommand {
                         .then(SchemCommand.file()
                                 .executes(ctx -> onPlot(ctx, ""))
                                 .then(Commands.argument("at", BlockPosArgument.blockPos())
-                                        .executes(DiffCommand::atPosition))
+                                        .executes(ctx -> atPosition(ctx, ""))
+                                        .then(Commands.argument("words",
+                                                        StringArgumentType.greedyString())
+                                                .executes(ctx -> atPosition(ctx,
+                                                        StringArgumentType.getString(
+                                                                ctx, "words")))))
                                 .then(Commands.argument("options",
                                                 StringArgumentType.greedyString())
                                         .executes(ctx -> onPlot(ctx,
@@ -91,7 +96,8 @@ public final class DiffCommand {
                 return 0;
             }
             return report(source, level, plot.id().replace('/', '_'),
-                    "the plot as it was last imported or pasted",
+                    "the plot as it was last imported or pasted", "the plot as it "
+                            + "stands", Baselines.info(source.getServer(), plot.id()),
                     new BlockPos(plot.blockMinX(), Boundaries.BASE, plot.blockMinZ()),
                     plot.width() * 16, plot.height() * 16, cells);
         });
@@ -116,9 +122,12 @@ public final class DiffCommand {
         return CommandSupport.guarded(source, "diff", () -> {
             boolean corner = false;
             int lift = 0;
+            String folder = null;
             for (String word : options.trim().split("\\s+")) {
                 if (word.equals("corner")) {
                     corner = true;
+                } else if (word.startsWith("name=")) {
+                    folder = word.substring(5);
                 } else if (word.startsWith("y=")) {
                     try {
                         lift = Integer.parseInt(word.substring(2));
@@ -129,8 +138,10 @@ public final class DiffCommand {
                     }
                 } else if (!word.isEmpty()) {
                     Chat.fail(source, "That is not an option", word,
-                            "corner and y=<blocks up>, as the file was placed, or "
-                                    + "three coordinates for a box that is not a plot");
+                            "corner and y=<blocks up>, as the file was placed, "
+                                    + "name=<folder> for where the answer is "
+                                    + "written, or three coordinates for a box that "
+                                    + "is not a plot");
                     return 0;
                 }
             }
@@ -165,15 +176,29 @@ public final class DiffCommand {
                     corner ? 0 : (plotX - volume.sizeX) / 2, lift,
                     corner ? 0 : (plotZ - volume.sizeZ) / 2);
             SchemCommand.unknown(source, loaded);
-            return report(source, level, plot.id().replace('/', '_'), name, min,
-                    plotX, plotZ, Diff.between(was, BlockVolume.capture(level, min,
-                            plotX, height, plotZ), true));
+            return report(source, level, folder != null ? folder
+                            : plot.id().replace('/', '_'), "the file " + name,
+                    "the plot as it stands", null, min, plotX, plotZ,
+                    Diff.between(was, BlockVolume.capture(level, min, plotX, height,
+                            plotZ), true));
         });
     }
 
-    private static int atPosition(CommandContext<CommandSourceStack> ctx) {
+    private static int atPosition(CommandContext<CommandSourceStack> ctx, String words) {
         CommandSourceStack source = ctx.getSource();
         return CommandSupport.guarded(source, "diff", () -> {
+            String folder = null;
+            for (String word : words.trim().split("\\s+")) {
+                if (word.startsWith("name=")) {
+                    folder = word.substring(5);
+                } else if (!word.isEmpty()) {
+                    Chat.fail(source, "That is not an option", word,
+                            "name=<folder>, for where the answer is written. Three "
+                                    + "compares of one file otherwise write one "
+                                    + "diff.json");
+                    return 0;
+                }
+            }
             String name = StringArgumentType.getString(ctx, "file");
             BlockPos min = BlockPosArgument.getBlockPos(ctx, "at");
             Path file = SchemCommand.resolve(source, name);
@@ -193,18 +218,28 @@ public final class DiffCommand {
             SchemCommand.unknown(source, loaded);
             String stem = Path.of(name).getFileName().toString();
             stem = stem.contains(".") ? stem.substring(0, stem.lastIndexOf('.')) : stem;
-            return report(source, level, stem.replaceAll("[^A-Za-z0-9_.-]", "_"),
-                    name, min, volume.sizeX, volume.sizeZ, Diff.between(volume,
-                            BlockVolume.capture(level, min, volume.sizeX, volume.sizeY,
-                                    volume.sizeZ), true));
+            return report(source, level, folder != null ? folder
+                            : stem.replaceAll("[^A-Za-z0-9_.-]", "_"),
+                    "the file " + name, "the world at " + min.getX() + " "
+                            + min.getY() + " " + min.getZ(), null, min, volume.sizeX,
+                    volume.sizeZ, Diff.between(volume, BlockVolume.capture(level, min,
+                            volume.sizeX, volume.sizeY, volume.sizeZ), true));
         });
     }
 
     // ---------------------------------------------------------------- the answer
 
+    /**
+     * @param was      what the comparison reads from, in words
+     * @param now      what it reads to. {@code added} is in this and not in that
+     * @param baseline when and from what a plot was filled, or null
+     */
     private static int report(CommandSourceStack source, ServerLevel level,
-                              String name, String against, BlockPos min, int sizeX,
-                              int sizeZ, List<Diff.Cell> cells) throws IOException {
+                              String name, String was, String now,
+                              @javax.annotation.Nullable JsonObject baseline,
+                              BlockPos min, int sizeX, int sizeZ,
+                              List<Diff.Cell> cells) throws IOException {
+        String against = was.startsWith("the file ") ? was.substring(9) : was;
         Path folder = Folders.inside(Folders.views(), name);
         if (folder == null) {
             Chat.fail(source, "That name leaves the views folder", name, null);
@@ -221,6 +256,11 @@ public final class DiffCommand {
         JsonObject doc = new JsonObject();
         doc.addProperty("format", "lcdev-diff");
         doc.addProperty("against", against);
+        doc.addProperty("was", was);
+        doc.addProperty("now", now);
+        if (baseline != null) {
+            doc.add("baseline", baseline);
+        }
         doc.add("min", box);
         Diff.summary(cells, IN_FILE).entrySet()
                 .forEach(e -> doc.add(e.getKey(), e.getValue()));
@@ -232,6 +272,12 @@ public final class DiffCommand {
         JsonObject summary = Diff.summary(cells, IN_REPLY);
         if (Reply.capturing()) {
             Reply.data("against", against);
+            // Which way it reads: `added` stands in `now` and not in `was`.
+            Reply.data("was", was);
+            Reply.data("now", now);
+            if (baseline != null) {
+                Reply.data("baseline", baseline);
+            }
             Reply.data("min", box);
             summary.entrySet().forEach(e -> Reply.data(e.getKey(), e.getValue()));
             Reply.data("notes", notes);
@@ -239,7 +285,8 @@ public final class DiffCommand {
         }
 
         Chat.header(source, "Compared", name);
-        Chat.kv(source, "against", against);
+        Chat.kv(source, "from", was);
+        Chat.kv(source, "to", now);
         Chat.kv(source, "changed", cells.size() + (cells.size() == 1 ? " cell" : " cells")
                 + (cells.isEmpty() ? "" : ": " + summary.get("byKind")));
         int used = summary.get("sideEffects").getAsInt();

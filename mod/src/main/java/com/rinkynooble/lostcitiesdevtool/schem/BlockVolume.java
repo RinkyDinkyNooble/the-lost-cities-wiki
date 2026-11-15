@@ -20,9 +20,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A box of blocks held in memory: what was read off a plot or out of a file, on its
@@ -48,6 +50,8 @@ public final class BlockVolume {
     private final int[] cells;
     /** A block entity's own data, by cell, with no position and no id in it. */
     private final Map<Integer, CompoundTag> tags = new HashMap<>();
+    /** For a volume read from text: the properties each state was written with. */
+    private final Map<BlockState, Set<String>> named = new HashMap<>();
 
     public BlockVolume(int sizeX, int sizeY, int sizeZ) {
         this.sizeX = sizeX;
@@ -256,6 +260,9 @@ public final class BlockVolume {
                 BlockStateParser.BlockResult parsed = BlockStateParser.parseForBlock(
                         blocks, entry.block(), true);
                 states[i] = parsed.blockState();
+                Set<String> names = out.named.computeIfAbsent(states[i],
+                        s -> new HashSet<>());
+                parsed.properties().keySet().forEach(p -> names.add(p.getName()));
                 nbt[i] = parsed.nbt();
                 if (entry.nbt() != null) {
                     CompoundTag own = TagParser.parseTag(entry.nbt());
@@ -294,9 +301,28 @@ public final class BlockVolume {
         return tags.get(at(x, y, z));
     }
 
+    /**
+     * The properties a file's own text gave a state, or null where the volume was
+     * not read from text and so says nothing of which were meant.
+     *
+     * <p>{@code oak_leaves[persistent=true]} names one property and the game has
+     * three more on a leaf. The writer asked for a persistent leaf, not for one
+     * seven blocks from a log, and a comparison that holds the world to the other
+     * three reports every leaf of a tree as changed once the game has counted its
+     * distance. Reported from a generated copy: 260 of 260.
+     *
+     * <p>A schematic and a structure file write every property of every state, so
+     * for those this is null and the whole state is what was asked for.
+     */
+    @Nullable
+    public Set<String> namedOf(BlockState state) {
+        return named.isEmpty() ? null : named.getOrDefault(state, Set.of());
+    }
+
     /** The layers from {@code fromY} to {@code toY}, both counted in, as a box. */
     public BlockVolume slice(int fromY, int toY) {
         BlockVolume out = new BlockVolume(sizeX, toY - fromY + 1, sizeZ);
+        out.named.putAll(named);
         for (int y = fromY; y <= toY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
@@ -317,6 +343,7 @@ public final class BlockVolume {
     public BlockVolume within(int boxX, int boxY, int boxZ, int offX, int offY,
                               int offZ) {
         BlockVolume out = new BlockVolume(boxX, boxY, boxZ);
+        out.named.putAll(named);
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
@@ -347,6 +374,26 @@ public final class BlockVolume {
         for (int cell : cells) {
             if (palette.get(cell).getBlock()
                     instanceof net.minecraft.world.level.block.CommandBlock) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * How many of those command blocks have run at least once.
+     *
+     * <p>A count of command blocks alone cannot tell a copy that has not ticked yet
+     * from one whose commands ran and left the block standing, or could not do what
+     * they say. The game writes {@code LastExecution} into a command block the
+     * first time it fires, whatever came of the command.
+     */
+    public int commandBlocksRun() {
+        int n = 0;
+        for (Map.Entry<Integer, CompoundTag> e : tags.entrySet()) {
+            if (palette.get(cells[e.getKey()]).getBlock()
+                    instanceof net.minecraft.world.level.block.CommandBlock
+                    && e.getValue().contains("LastExecution")) {
                 n++;
             }
         }

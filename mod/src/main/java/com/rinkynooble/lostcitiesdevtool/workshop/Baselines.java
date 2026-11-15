@@ -49,20 +49,53 @@ public final class Baselines {
         return Files.isRegularFile(fileOf(server, plotId));
     }
 
-    /** Keep what stands on a plot now as what it is compared with from here on. */
+    /** Beside the schematic: when the plot was filled, by what, and from what. */
+    private static Path infoOf(MinecraftServer server, String plotId) {
+        return Folders.world(server).resolve("baselines")
+                .resolve(plotId.replace('/', '_') + ".json");
+    }
+
+    /**
+     * Keep what stands on a plot now as what it is compared with from here on.
+     *
+     * @param by   the command that filled it: {@code import} or {@code schem place}
+     * @param from the asset or the file it was filled from
+     */
     public static void save(MinecraftServer server, ServerLevel level,
-                            Layout.Plot plot) throws IOException {
+                            Layout.Plot plot, String by, String from)
+            throws IOException {
         int stood = Boundaries.highestIn(level, plot) - Boundaries.BASE + 1;
         if (stood <= 0) {
             forget(server, plot.id());
             return;
         }
         Schematics.writeSponge(fileOf(server, plot.id()), capture(level, plot, stood));
+        // An export reaches its reader days after the design it came from has
+        // moved on, and "which version was this" was the first trap every time.
+        JsonObject info = new JsonObject();
+        info.addProperty("filled", java.time.OffsetDateTime.now()
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString());
+        info.addProperty("filledBy", by);
+        info.addProperty("filledFrom", from);
+        Files.writeString(infoOf(server, plot.id()), Json.COMPACT.toJson(info) + "\n",
+                StandardCharsets.UTF_8);
+    }
+
+    /** When a plot was filled, by what and from what, or an empty object. */
+    public static JsonObject info(MinecraftServer server, String plotId) {
+        try {
+            return com.google.gson.JsonParser.parseString(Files.readString(
+                    infoOf(server, plotId), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IOException | RuntimeException e) {
+            // A baseline kept by an earlier build has no such file beside it.
+            return new JsonObject();
+        }
     }
 
     public static void forget(MinecraftServer server, String plotId)
             throws IOException {
         Files.deleteIfExists(fileOf(server, plotId));
+        Files.deleteIfExists(infoOf(server, plotId));
     }
 
     /** Every plot's, for a workshop that has been emptied. */
@@ -126,6 +159,8 @@ public final class Baselines {
             o.addProperty("plot", plot.id());
             o.addProperty("name", Json.string(SettingsStore.load(server, plot.id()),
                     "name", ""));
+            info(server, plot.id()).entrySet()
+                    .forEach(e -> o.add(e.getKey(), e.getValue()));
             JsonObject summary = Diff.summary(cells, LISTED);
             summary.entrySet().forEach(e -> o.add(e.getKey(), e.getValue()));
             o.add("notes", Notes.inBox(server, level, new BlockPos(plot.blockMinX(),
@@ -140,8 +175,13 @@ public final class Baselines {
         JsonObject doc = new JsonObject();
         doc.addProperty("format", "lcdev-changes");
         doc.addProperty("about", "Each plot as it stands against how it stood when "
-                + "an import or a paste last filled it. x is east, y is up from the "
-                + "plot's first layer, z is south, as in /lcdev at.");
+                + "an import or a paste last filled it. Compared whole: the block, "
+                + "every property of its state, and all of a block entity's data, "
+                + "so a container that was filled, emptied or opened is a cell of "
+                + "kind `tag`. A plot in `noBaseline` was filled before that was "
+                + "kept and is not compared at all. x is east, y is up from the "
+                + "plot's first layer, z is south, as in /lcdev at. byLevel counts "
+                + "by y / 6.");
         doc.addProperty("changed", total);
         doc.add("plots", plots);
         doc.add("noBaseline", without);
