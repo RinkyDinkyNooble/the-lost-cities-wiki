@@ -49,6 +49,24 @@ below, the schematic by an NBT reader below. What it asserts:
 
  13. **A picture draws a block by its outline**: a slab is the lower half of its
      square, a stair's step is darker than its foot, and a whole block is whole.
+
+ 14. **`diff <file>` names the cells that are not the file's, and no others**: a
+     plot just pasted differs in none, and after four changes it differs in those
+     four, each with its kind. With three coordinates it compares any box.
+
+ 15. **`diff` with no file compares a plot with how it was last pasted**, a block
+     set above the building included. A door left open and a container that lost
+     its loot table are marked as use, and an export lists the changes beside
+     the pack.
+
+ 16. **`look` draws a plan of each level, looking down into it**, and `cut=`
+     says from which layer.
+
+ 17. **The text `look` writes gives a block entity's data as an object**, with
+     its loot table by name, and the reply counts the command blocks.
+
+ 18. **A note left on a block is handed on by `look`, `diff` and an export**,
+     and `note clear` takes it away.
 """
 import gzip
 import io
@@ -357,7 +375,8 @@ def why(reply):
 
 for folder in (WORLD, SCHEMATICS, SCRIPTS, os.path.join(CONFIG, "views"),
                os.path.join(CONFIG, "backups", "plots"),
-               os.path.join(CONFIG, "exports", "schemcheck")):
+               os.path.join(CONFIG, "exports", "schemcheck"),
+               os.path.join(CONFIG, "exports", "schemcheck2")):
     if os.path.isdir(folder):
         shutil.rmtree(folder)
 dest = rig.install(SERVER, JAR)
@@ -378,6 +397,17 @@ write_json("relief.json", {
                 "t": "minecraft:stone_brick_stairs[facing=north,half=bottom]",
                 "#": "minecraft:stone_bricks"},
     "layers": [["s.t.#"]]})
+# Things that change by being used: a door, a container with a loot table, and a
+# command block set to run on its own.
+DOOR = "minecraft:oak_door[facing=north,half=%s,hinge=left,open=%s,powered=false]"
+write_json("used.json", {
+    "palette": {"#": "minecraft:stone_bricks",
+                "d": DOOR % ("lower", "false"), "D": DOOR % ("upper", "false"),
+                "c": {"block": "minecraft:chest[facing=south]",
+                      "nbt": "{LootTable:\"minecraft:chests/simple_dungeon\"}"},
+                "k": {"block": "minecraft:command_block[conditional=false,facing=up]",
+                      "nbt": "{Command:\"say hi\",auto:1b}"}},
+    "layers": [["#####", "#c.k#", "##d##"], ["#####", "#...#", "##D##"]]})
 short = json.loads(json.dumps(TOWER))
 short["layers"][1][2] = "#..#"
 write_json("short.json", short)
@@ -815,6 +845,254 @@ try:
                      "back from its foot")
             if half(4, True) != half(4, False) or half(4, True) == sky:
                 fail("a whole block is not one colour over its whole square")
+
+        def changes(reply):
+            """A diff's cells as {(x, y, z): cell}."""
+            return {(c["x"], c["y"], c["z"]): c
+                    for c in reply["data"].get("cells", [])}
+
+        # --------------------------------------------------------------- 14
+        print("14. diff against a file")
+        ask(con, "lcdev at %s lcdev schem place tower.json" % P[5])
+        reply = ask(con, "lcdev at %s lcdev diff tower.json" % P[5])
+        print("   just pasted: ok %s, changed %s" % (reply["ok"],
+                                                     reply["data"].get("changed")))
+        if reply["ok"] is not True or reply["data"].get("changed") != 0:
+            fail("a file just pasted differs from its plot: %s %s" % (
+                reply["data"].get("byKind"), why(reply)))
+        for edit in ("setblock ~5 ~1 ~5 minecraft:gold_block",
+                     "setblock ~5 ~2 ~5 minecraft:air",
+                     "data merge block ~7 ~ ~7 "
+                     "{LootTable:\"minecraft:chests/village/village_armorer\"}",
+                     "setblock ~12 ~ ~12 minecraft:command_block{Command:\"say hi\"}"):
+            con.command("lcdev at %s %s" % (P[5], edit))
+        reply = ask(con, "lcdev at %s lcdev diff tower.json" % P[5])
+        got = changes(reply)
+        print("   after four changes: changed %s, %s, at %s" % (
+            reply["data"].get("changed"), reply["data"].get("byKind"), sorted(got)))
+        if got.get((5, 1, 5), {}).get("kind") != "block" or "gold_block" not in got.get(
+                (5, 1, 5), {}).get("now", ""):
+            fail("a wall block changed for gold is not among the changes as `block`")
+        if got.get((5, 2, 5), {}).get("kind") != "removed":
+            fail("a block taken out is not among the changes as `removed`")
+        if got.get((12, 0, 12), {}).get("kind") != "added":
+            fail("a block set beside the building is not among the changes as "
+                 "`added`")
+        chest = got.get((7, 0, 7), {})
+        print("   the chest: %s" % {k: chest.get(k) for k in (
+            "kind", "wasLootTable", "nowLootTable")})
+        if chest.get("kind") != "tag" or chest.get("nowLootTable") != \
+                "minecraft:chests/village/village_armorer" or chest.get(
+                    "wasLootTable") != "minecraft:chests/simple_dungeon":
+            fail("the chest's changed loot table is not among the changes")
+        if len(got) != 4 or reply["data"].get("changed") != 4:
+            fail("four changes were made and diff names %d: %s" % (
+                reply["data"].get("changed", -1), sorted(got)))
+        whole = reply["data"].get("file", "")
+        listed = json.load(io.open(whole, encoding="utf-8")) if os.path.isfile(
+            whole) else {}
+        if len(listed.get("cells", [])) != 4:
+            fail("diff.json does not hold the four cells: %s" % whole)
+        five = by_id[P[5]]
+        x5, z5 = five["chunkX"] * 16, five["chunkZ"] * 16
+        reply = ask(con, "execute in %s run lcdev diff tower.json %d %d %d"
+                    % (WORKSHOP, x5 + 5, BASE, z5 + 5))
+        print("   at a position: ok %s, changed %s at %s" % (
+            reply["ok"], reply["data"].get("changed"), sorted(changes(reply))))
+        if sorted(changes(reply)) != [(0, 1, 0), (0, 2, 0), (2, 0, 2)]:
+            fail("diff at three coordinates did not compare the file's own box "
+                 "there: %s %s" % (sorted(changes(reply)), why(reply)))
+        reply = ask(con, "lcdev at %s lcdev diff tower.json corner" % P[5])
+        print("   as if placed in the corner: changed %s" % reply["data"].get(
+            "changed"))
+        if reply["data"].get("changed", 0) < 50:
+            fail("diff with `corner` did not compare against the plot's corner")
+        reply = ask(con, "lcdev at %s lcdev diff tower.json sideways" % P[5])
+        if reply["ok"] is not False or "option" not in why(reply):
+            fail("diff took a word it does not have")
+
+        # --------------------------------------------------------------- 15
+        print("15. diff against how the plot was pasted, and what use changes")
+        reply = ask(con, "lcdev at %s lcdev diff" % P[5])
+        got = changes(reply)
+        print("   the tower since its paste: ok %s, changed %s, %s" % (
+            reply["ok"], reply["data"].get("changed"), why(reply)[:80]))
+        if reply["ok"] is not True:
+            fail("diff on a plot just pasted found nothing kept to compare with")
+        if sorted(got) != [(5, 1, 5), (5, 2, 5), (7, 0, 7), (12, 0, 12)]:
+            fail("diff since the paste does not name the four changed cells: %s"
+                 % sorted(got))
+        ask(con, "lcdev at %s lcdev schem place used.json corner" % P[6])
+        reply = ask(con, "lcdev at %s lcdev diff" % P[6])
+        again = ask(con, "lcdev at %s lcdev diff used.json corner" % P[6])
+        print("   a door, a chest and a command block, untouched: %s since the "
+              "paste, %s against the file" % (reply["data"].get("changed"),
+                                              again["data"].get("changed")))
+        if reply["data"].get("changed") != 0:
+            fail("a plot nobody touched differs from how it was pasted: %s"
+                 % sorted(changes(reply)))
+        if again["data"].get("changed") != 0:
+            fail("a pasted command block, stilled on arrival, differs from its "
+                 "file: %s" % [c.get("nowTag") for c in changes(again).values()])
+        # A door takes its `open` from its other half when it is set, so one
+        # setblock cannot open it: both halves go, and come back open. And a
+        # container keeps its table through `data remove`, so the chest is set
+        # again holding an item, which is what one that was opened holds.
+        for edit in ("setblock ~2 ~1 ~2 minecraft:air",
+                     "setblock ~2 ~ ~2 " + DOOR % ("lower", "true"),
+                     "setblock ~2 ~1 ~2 " + DOOR % ("upper", "true"),
+                     "setblock ~1 ~ ~1 minecraft:air",
+                     "setblock ~1 ~ ~1 minecraft:chest[facing=south]{Items:"
+                     "[{Slot:0b,id:\"minecraft:bone\",Count:1b}]}",
+                     "setblock ~3 ~4 ~1 minecraft:gold_block"):
+            con.command("lcdev at %s %s" % (P[6], edit))
+        against = changes(ask(con, "lcdev at %s lcdev diff used.json corner" % P[6]))
+        reply = ask(con, "lcdev at %s lcdev diff" % P[6])
+        got = changes(reply)
+        print("   after use: %s" % {at: (c.get("kind"), c.get("sideEffect"))
+                                    for at, c in sorted(got.items())})
+        print("   against the file: %s" % {at: (c.get("kind"), c.get("sideEffect"))
+                                           for at, c in sorted(against.items())})
+        if got.get((2, 0, 2), {}).get("sideEffect") != "toggled" or got.get(
+                (2, 1, 2), {}).get("sideEffect") != "toggled":
+            fail("a door left open is not marked as use on both its halves")
+        if against.get((2, 0, 2), {}).get("sideEffect") != "toggled":
+            fail("against the file, a door left open is not marked as use")
+        if got.get((1, 0, 1), {}).get("sideEffect") != "opened":
+            fail("a container that lost its loot table is not marked as opened")
+        if "sideEffect" in against.get((3, 4, 1), {"sideEffect": 1}):
+            fail("a block somebody set is marked as use, or is not there")
+        if (3, 4, 1) not in got:
+            fail("a block set above the building is not among the changes since "
+                 "the paste")
+        if reply["data"].get("sideEffects") != 3 or reply["data"].get("changed") != 4:
+            fail("since the paste: %s changed, %s of them use, where 4 and 3 were"
+                 % (reply["data"].get("changed"), reply["data"].get("sideEffects")))
+        for cmd in ("lcdev plot set name used", "lcdev plot set citystyles mycity",
+                    "lcdev plot set factor 1.0"):
+            con.command("lcdev at %s %s" % (P[6], cmd))
+        six = by_id[P[6]]
+        x6, z6 = six["chunkX"] * 16, six["chunkZ"] * 16
+        noted = ask(con, "execute in %s positioned %d %d %d run lcdev note a stair "
+                         "here, set straight" % (WORKSHOP, x6 + 2, BASE, z6 + 2))
+        reply = ask(con, "lcdev at %s lcdev export schemcheck2 plot -f" % P[6])
+        path = reply["data"].get("changes", "")
+        doc = json.load(io.open(path, encoding="utf-8")) if os.path.isfile(path) else {}
+        mine = [p for p in doc.get("plots", []) if p.get("plot") == P[6]]
+        print("   export: ok %s, changedCells %s, changes.json plots %s" % (
+            reply["ok"], reply["data"].get("changedCells"),
+            [(p.get("plot"), p.get("changed"), p.get("sideEffects"))
+             for p in doc.get("plots", [])]))
+        if not mine:
+            fail("the export wrote no changes.json naming the plot: %s %s"
+                 % (path, why(reply)))
+        elif mine[0].get("changed") != 4 or len(mine[0].get("cells", [])) != 4 \
+                or mine[0].get("name") != "used":
+            fail("changes.json does not list the plot's four changed cells")
+
+        # --------------------------------------------------------------- 16
+        print("16. a plan of each level")
+        shown, _ = looked(con, P[5])
+        plans = shown.get("plans", [])
+        print("   plans: %s" % [(p.get("level"), p.get("fromY"), p.get("toY"),
+                                 p.get("blocks")) for p in plans])
+        if [(p.get("fromY"), p.get("toY")) for p in plans] != [(0, 5), (6, 11)]:
+            fail("a plot of two levels is not two plans, layers 0 to 5 and 6 to 11")
+
+        def cell(path, x, z):
+            """The pixel in the middle of one block of a picture from above."""
+            w, _, rows = read_png(path)
+            s = w // 16
+            return rows[z * s + s // 2][x * s + s // 2]
+        top = shown.get("images", {}).get("top", "")
+        sheet = shown.get("images", {}).get("plans", "")
+        first = plans[0].get("image", "") if plans else ""
+        second = plans[1].get("image", "") if len(plans) > 1 else ""
+        if not all(os.path.isfile(f) for f in (top, sheet, first, second)):
+            fail("look did not write a plan of each level and a sheet of them")
+        else:
+            ground = cell(first, 0, 0)
+            print("   inside the wall at 6,6: plan 0 %s, plan 1 %s, top %s, ground %s"
+                  % (cell(first, 6, 6), cell(second, 6, 6), cell(top, 6, 6), ground))
+            if cell(top, 6, 6) == cell(top, 0, 0):
+                fail("the fixture is wrong: the roof does not cover the room")
+            if cell(first, 6, 6) != ground:
+                fail("the plan of the first level does not look into the room: "
+                     "it shows what is above it")
+            if cell(first, 7, 7) == ground:
+                fail("the plan of the first level does not show the chest in it")
+            if cell(second, 6, 6) == cell(second, 0, 0):
+                fail("the plan of the second level does not show its floor")
+            if cell(first, 7, 9) == cell(first, 9, 9):
+                fail("looking down from the top layer of a level, a stair in the "
+                     "wall is drawn as the wall")
+        reply = ask(con, "lcdev at %s lcdev look tower_inside cut=0" % P[5])
+        named = reply["data"].get("plans", [{}])[0].get("image", "")
+        print("   cut=0: plan 0 is layers %s to %s, written to %s" % (
+            reply["data"].get("plans", [{}])[0].get("fromY"),
+            reply["data"].get("plans", [{}])[0].get("toY"),
+            named.replace("\\", "/")[-34:]))
+        if "views/tower_inside/plan-0.png" not in named.replace("\\", "/"):
+            fail("look on a plot did not take a name for its folder")
+        elif not os.path.isfile(named) or cell(named, 7, 9) != cell(named, 9, 9):
+            fail("cut=0 did not look down from the first layer of each level")
+        reply = ask(con, "lcdev at %s lcdev look cut=9" % P[5])
+        if reply["ok"] is not False or "layer" not in why(reply):
+            fail("cut=9 was not refused as no layer of a level")
+
+        # --------------------------------------------------------------- 17
+        print("17. a block entity's data as an object")
+        shown, doc = looked(con, P[5])
+        entries = [e for e in (doc or {}).get("palette", {}).values()
+                   if isinstance(e, dict)]
+        chests = [e for e in entries if "chest" in e["block"]]
+        blocks = [e for e in entries if "command_block" in e["block"]]
+        print("   chest: lootTable %s, tag %s" % (
+            chests[0].get("lootTable") if chests else None,
+            chests[0].get("tag") if chests else None))
+        print("   command block: tag.Command %r, counted %s" % (
+            blocks[0].get("tag", {}).get("Command") if blocks else None,
+            shown.get("commandBlocks")))
+        if not chests or chests[0].get("lootTable") != \
+                "minecraft:chests/village/village_armorer":
+            fail("the chest's palette entry does not give its loot table by name")
+        if not blocks or blocks[0].get("tag", {}).get("Command") != "say hi":
+            fail("the command block's palette entry does not give its data as an "
+                 "object")
+        if shown.get("commandBlocks") != 1:
+            fail("look counts %s command blocks on a plot that holds one"
+                 % shown.get("commandBlocks"))
+
+        # --------------------------------------------------------------- 18
+        print("18. a note is handed on")
+        shown, doc = looked(con, P[6])
+        since = ask(con, "lcdev at %s lcdev diff" % P[6])
+        want_note = {"x": 2, "y": 0, "z": 2, "text": "a stair here, set straight",
+                     "block": "minecraft:oak_door"}
+        print("   noted: ok %s. look %s, text %s, diff %s, changes.json %s" % (
+            noted["ok"], shown.get("notes"), (doc or {}).get("notes"),
+            since["data"].get("notes"), mine[0].get("notes") if mine else None))
+        if shown.get("notes") != [want_note]:
+            fail("look does not hand on the note with its place and its block")
+        if (doc or {}).get("notes") != [want_note]:
+            fail("the text look writes does not carry the note")
+        if since["data"].get("notes") != [want_note]:
+            fail("diff does not hand on the note")
+        if not mine or mine[0].get("notes") != [want_note]:
+            fail("an export's changes.json does not carry the note")
+        reply = ask(con, "execute in %s run lcdev note list" % WORKSHOP)
+        if len(reply["data"].get("notes", [])) != 1:
+            fail("note list does not show the one note")
+        reply = ask(con, "execute in %s positioned %d %d %d run lcdev note clear"
+                    % (WORKSHOP, x6 + 2, BASE, z6 + 2))
+        shown, _ = looked(con, P[6])
+        print("   cleared: ok %s, look now %s" % (reply["ok"], shown.get("notes")))
+        if reply["ok"] is not True or shown.get("notes") != []:
+            fail("note clear did not take the note away")
+        reply = ask(con, "execute in %s positioned %d %d %d run lcdev note clear"
+                    % (WORKSHOP, x6 + 2, BASE, z6 + 2))
+        if reply["ok"] is not False:
+            fail("clearing a note that is not there was not refused")
 finally:
     try:
         with Rcon(port=25575, password="lcwiki") as con:

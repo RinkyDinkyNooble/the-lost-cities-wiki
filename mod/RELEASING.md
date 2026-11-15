@@ -134,7 +134,8 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       The buttons themselves need a client, which the rig does not have
 - [ ] `check-workshop`, the dimension and the catalogue
 - [ ] `check-export`, the pack generates a city, gold block count non-zero
-- [ ] `check-import`, Lost Cities' own pack comes in on 49 plots
+- [ ] `check-import`, Lost Cities' own pack comes in on 49 plots, and a plot is
+      kept as it was imported
 - [ ] `check-roundtrip`, the two exports are byte identical and every plot holds
       the blocks it held
 - [ ] `check-import-twice`, a second import does not hide the first city, and a
@@ -177,10 +178,12 @@ and piping through `tail` reports `tail`'s status, which is always 0.
 - [ ] `check-cmd-json`, `json` answers as data with nothing a person sees lost, `at`
       reaches a plot by name and loads it, and a reply of any length arrives whole
 - [ ] `check-cmd-schem`, a script and three file formats build on a plot, `look`
-      reads it back as text and pictures, and a pasted plot exports
+      reads it back as text, pictures and a plan of each level, a pasted plot
+      exports, `diff` names the cells that changed and no others, and a note is
+      handed on
 - [ ] `check-agent`, `agent/lcdev.py` starts and stops the server, runs commands
-      as JSON, takes a pack from exported to generated and checked, and refuses a
-      held port and a server that is not its own
+      as JSON, takes a pack from exported to generated and checked, refuses a
+      held port and a server that is not its own, and takes its ports by argument
 - [ ] `check-palette-pool`, two buildings past the old pool of 120 export, every
       character is one a slice row can carry, and the pack reads back block for block
 - [ ] `check-config`, a toggle changes what the mod does in both directions.

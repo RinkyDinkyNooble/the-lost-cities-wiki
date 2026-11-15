@@ -109,9 +109,49 @@ public final class Schematics {
     }
 
     public static void writeText(Path file, BlockVolume volume) throws IOException {
+        writeText(file, volume, null);
+    }
+
+    /**
+     * The box as a text building, with what a reader would otherwise have to dig
+     * out of text: each block entity's data as an object beside the text of it,
+     * its loot table by name, and the notes left on the box.
+     *
+     * <p>The {@code nbt} text is what {@code schem place} reads back, and stays.
+     * {@code tag} and {@code lootTable} are for a program asking "does this
+     * container hold that table", which against the text was a search for a
+     * substring.
+     */
+    public static void writeText(Path file, BlockVolume volume,
+                                 @Nullable com.google.gson.JsonArray notes)
+            throws IOException {
+        com.google.gson.JsonObject doc = volume.toBuilding().toJson();
+        for (Map.Entry<String, com.google.gson.JsonElement> e
+                : doc.getAsJsonObject("palette").entrySet()) {
+            if (!e.getValue().isJsonObject()
+                    || !e.getValue().getAsJsonObject().has("nbt")) {
+                continue;
+            }
+            com.google.gson.JsonObject entry = e.getValue().getAsJsonObject();
+            try {
+                CompoundTag tag = net.minecraft.nbt.TagParser.parseTag(
+                        entry.get("nbt").getAsString());
+                entry.add("tag", net.minecraft.nbt.NbtOps.INSTANCE.convertTo(
+                        com.mojang.serialization.JsonOps.INSTANCE, tag));
+                String loot = Diff.lootTable(tag);
+                if (loot != null) {
+                    entry.addProperty("lootTable", loot);
+                }
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException
+                     | RuntimeException ex) {
+                // The text is still there, and is what a paste reads.
+            }
+        }
+        if (notes != null && !notes.isEmpty()) {
+            doc.add("notes", notes);
+        }
         Files.createDirectories(file.getParent());
-        Files.writeString(file, Json.PRETTY.toJson(volume.toBuilding().toJson()) + "\n",
-                StandardCharsets.UTF_8);
+        Files.writeString(file, Json.PRETTY.toJson(doc) + "\n", StandardCharsets.UTF_8);
     }
 
     // -------------------------------------------------------------------- sponge

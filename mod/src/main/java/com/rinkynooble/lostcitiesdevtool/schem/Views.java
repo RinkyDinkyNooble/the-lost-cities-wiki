@@ -86,6 +86,93 @@ public final class Views {
     }
 
     /**
+     * One level seen from above with everything over it taken away.
+     *
+     * @param index  the level, counted from the bottom of the box
+     * @param fromY  its lowest layer
+     * @param toY    the layer it is looked down from
+     * @param blocks how many blocks stand in those layers
+     * @param file   the picture, or null for a level that holds nothing
+     */
+    public record Plan(int index, int fromY, int toY, int blocks,
+                       @javax.annotation.Nullable Path file) {
+    }
+
+    /**
+     * Write a plan of every level of six layers, and a sheet of them all.
+     *
+     * <p>The five views show a building's outside and its roof, and most of what a
+     * person corrects in a building is inside it: what stands in front of a
+     * container, where the lights are, which floor a door stands on. A plan looks
+     * down into one level from just under the next one's floor, the way a floor
+     * plan is drawn.
+     *
+     * @param cut the layer of each level to look down from, 0 to 5. 5 is the whole
+     *            level. Lower leaves out a ceiling built inside the level
+     * @return each level, lowest first, and the sheet under the name {@code plans}
+     *         in {@code written}
+     */
+    public static List<Plan> plans(BlockVolume volume, Path folder, int cut,
+                                   Map<String, Path> written) throws IOException {
+        Files.createDirectories(folder);
+        int scale = Math.max(2, Math.min(12, 480 / Math.max(1,
+                Math.max(volume.sizeX, volume.sizeZ))));
+        Map<BlockState, Face[]> faces = new HashMap<>();
+        List<Plan> plans = new java.util.ArrayList<>();
+        List<BufferedImage> images = new java.util.ArrayList<>();
+        for (int from = 0, index = 0; from < volume.sizeY; from += 6, index++) {
+            int to = Math.min(volume.sizeY - 1, from + cut);
+            BlockVolume level = volume.slice(from, to);
+            int blocks = level.solid();
+            Path file = null;
+            if (blocks > 0) {
+                BufferedImage image = draw(level, Side.TOP, scale, faces);
+                file = folder.resolve("plan-" + index + ".png");
+                ImageIO.write(image, "png", file.toFile());
+                images.add(image);
+            } else {
+                images.add(null);
+            }
+            plans.add(new Plan(index, from, to, blocks, file));
+        }
+        // The sheet: four plans to a row, lowest level first, each numbered.
+        int label = 7 * 3 + 6;
+        int cellW = volume.sizeX * scale + GAP;
+        int cellH = volume.sizeZ * scale + label + GAP;
+        int shown = (int) images.stream().filter(java.util.Objects::nonNull).count();
+        if (shown == 0) {
+            return plans;
+        }
+        int columns = Math.min(4, shown);
+        int rows = (shown + columns - 1) / columns;
+        BufferedImage sheet = new BufferedImage(GAP + columns * cellW,
+                GAP + rows * cellH, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < sheet.getHeight(); y++) {
+            for (int x = 0; x < sheet.getWidth(); x++) {
+                sheet.setRGB(x, y, 0xFFFFFF);
+            }
+        }
+        int n = 0;
+        for (int i = 0; i < images.size(); i++) {
+            if (images.get(i) == null) {
+                continue;
+            }
+            int x0 = GAP + (n % columns) * cellW;
+            int y0 = GAP + (n / columns) * cellH;
+            String number = String.valueOf(i);
+            for (int c = 0; c < number.length(); c++) {
+                letter(sheet, number.charAt(c), x0 + c * 18, y0);
+            }
+            paste(sheet, images.get(i), x0, y0 + label);
+            n++;
+        }
+        Path file = folder.resolve("plans.png");
+        ImageIO.write(sheet, "png", file.toFile());
+        written.put("plans", file);
+        return plans;
+    }
+
+    /**
      * How one block looks from one side: for each pixel of its square, how far
      * into the block the first surface is, from 0 at the near face to 1 at the far
      * one, or -1 where the block is not in the way at all.
@@ -319,13 +406,23 @@ public final class Views {
         }
     }
 
-    /** N, E, S, W and T as five by seven dots: no font is asked of the machine. */
-    private static final Map<Character, String[]> GLYPHS = Map.of(
-            'N', new String[] {"#...#", "##..#", "#.#.#", "#.#.#", "#..##", "#...#", "#...#"},
-            'E', new String[] {"#####", "#....", "#....", "####.", "#....", "#....", "#####"},
-            'S', new String[] {".####", "#....", "#....", ".###.", "....#", "....#", "####."},
-            'W', new String[] {"#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", "##.##", "#...#"},
-            'T', new String[] {"#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."});
+    /** The letters and digits a sheet uses, as five by seven dots: no font is asked of the machine. */
+    private static final Map<Character, String[]> GLYPHS = Map.ofEntries(
+            Map.entry('N', new String[] {"#...#", "##..#", "#.#.#", "#.#.#", "#..##", "#...#", "#...#"}),
+            Map.entry('E', new String[] {"#####", "#....", "#....", "####.", "#....", "#....", "#####"}),
+            Map.entry('S', new String[] {".####", "#....", "#....", ".###.", "....#", "....#", "####."}),
+            Map.entry('W', new String[] {"#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", "##.##", "#...#"}),
+            Map.entry('T', new String[] {"#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."}),
+            Map.entry('0', new String[] {".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."}),
+            Map.entry('1', new String[] {"..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."}),
+            Map.entry('2', new String[] {".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"}),
+            Map.entry('3', new String[] {"####.", "....#", "....#", ".###.", "....#", "....#", "####."}),
+            Map.entry('4', new String[] {"...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."}),
+            Map.entry('5', new String[] {"#####", "#....", "####.", "....#", "....#", "#...#", ".###."}),
+            Map.entry('6', new String[] {".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."}),
+            Map.entry('7', new String[] {"#####", "....#", "...#.", "..#..", "..#..", "..#..", "..#.."}),
+            Map.entry('8', new String[] {".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."}),
+            Map.entry('9', new String[] {".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."}));
 
     private static void letter(BufferedImage onto, char c, int x0, int y0) {
         String[] rows = GLYPHS.get(c);

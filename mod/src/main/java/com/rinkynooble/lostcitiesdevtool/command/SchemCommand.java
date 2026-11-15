@@ -13,6 +13,7 @@ import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.core.Settings;
 import com.rinkynooble.lostcitiesdevtool.schem.BlockVolume;
 import com.rinkynooble.lostcitiesdevtool.schem.Schematics;
+import com.rinkynooble.lostcitiesdevtool.workshop.Baselines;
 import com.rinkynooble.lostcitiesdevtool.workshop.Boundaries;
 import com.rinkynooble.lostcitiesdevtool.workshop.Folders;
 import com.rinkynooble.lostcitiesdevtool.workshop.PlotVolume;
@@ -70,7 +71,7 @@ public final class SchemCommand {
                                                 .executes(ctx -> save(ctx, true)))))));
     }
 
-    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<
+    static com.mojang.brigadier.builder.RequiredArgumentBuilder<
             CommandSourceStack, String> file() {
         return Commands.argument("file", StringArgumentType.string())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
@@ -104,7 +105,7 @@ public final class SchemCommand {
 
     /** The file a caller named, or null with the reason already reported. */
     @Nullable
-    private static Path resolve(CommandSourceStack source, String name) {
+    static Path resolve(CommandSourceStack source, String name) {
         Path file = Folders.inside(Folders.schematics(), name);
         if (file == null) {
             Chat.fail(source, "That name leaves the schematics folder", name,
@@ -121,7 +122,7 @@ public final class SchemCommand {
     }
 
     @Nullable
-    private static Schematics.Loaded load(CommandSourceStack source, Path file) {
+    static Schematics.Loaded load(CommandSourceStack source, Path file) {
         try {
             return Schematics.read(file, BlockVolume.lookup(source.getLevel()));
         } catch (IOException e) {
@@ -254,7 +255,7 @@ public final class SchemCommand {
         Reply.data("unknown", unknown);
     }
 
-    private static void unknown(CommandSourceStack source, Schematics.Loaded loaded) {
+    static void unknown(CommandSourceStack source, Schematics.Loaded loaded) {
         if (loaded.entities() > 0) {
             Chat.note(source, loaded.entities() + " entities in the file are left "
                     + "out. A part of a building has nowhere to keep one.");
@@ -412,6 +413,9 @@ public final class SchemCommand {
         if (changed.size() > 0) {
             SettingsStore.save(source.getServer(), plot.id(), plot.row(), settings);
         }
+        // What the plot is compared with from here on: /lcdev diff, and the
+        // changes an export lists.
+        Baselines.save(source.getServer(), level, plot);
 
         if (Reply.capturing()) {
             Reply.data("plot", plot.id());

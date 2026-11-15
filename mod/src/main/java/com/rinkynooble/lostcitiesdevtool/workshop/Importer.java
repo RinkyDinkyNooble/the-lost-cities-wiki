@@ -793,6 +793,9 @@ public final class Importer {
             carryRaw(settings, part, PART_KEYS);
         }
         SettingsStore.save(server, plot.id(), plot.row(), settings);
+        // The plot as imported, kept so that what a person changes afterwards can
+        // be told from the thousands of cells they did not.
+        Baselines.save(server, level, plot);
     }
 
     /**

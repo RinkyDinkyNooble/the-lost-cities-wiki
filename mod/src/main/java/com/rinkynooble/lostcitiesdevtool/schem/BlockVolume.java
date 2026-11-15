@@ -288,9 +288,68 @@ public final class BlockVolume {
         return level.holderLookup(Registries.BLOCK);
     }
 
-    /** The block entity data at a cell, or null. For the schematic writer. */
+    /** The block entity data at a cell, or null. */
     @Nullable
-    CompoundTag tagAt(int x, int y, int z) {
+    public CompoundTag tagAt(int x, int y, int z) {
         return tags.get(at(x, y, z));
+    }
+
+    /** The layers from {@code fromY} to {@code toY}, both counted in, as a box. */
+    public BlockVolume slice(int fromY, int toY) {
+        BlockVolume out = new BlockVolume(sizeX, toY - fromY + 1, sizeZ);
+        for (int y = fromY; y <= toY; y++) {
+            for (int z = 0; z < sizeZ; z++) {
+                for (int x = 0; x < sizeX; x++) {
+                    BlockState state = get(x, y, z);
+                    if (!state.isAir()) {
+                        out.set(x, y - fromY, z, state, tagAt(x, y, z));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * These blocks set down inside a larger empty box, the way a paste sets a file
+     * down on a plot. What falls outside the box is left out.
+     */
+    public BlockVolume within(int boxX, int boxY, int boxZ, int offX, int offY,
+                              int offZ) {
+        BlockVolume out = new BlockVolume(boxX, boxY, boxZ);
+        for (int y = 0; y < sizeY; y++) {
+            for (int z = 0; z < sizeZ; z++) {
+                for (int x = 0; x < sizeX; x++) {
+                    BlockState state = get(x, y, z);
+                    int ox = x + offX;
+                    int oy = y + offY;
+                    int oz = z + offZ;
+                    if (state.isAir() || ox < 0 || oy < 0 || oz < 0 || ox >= boxX
+                            || oy >= boxY || oz >= boxZ) {
+                        continue;
+                    }
+                    out.set(ox, oy, oz, state, tagAt(x, y, z));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * How many command blocks stand in the box.
+     *
+     * <p>A building that finishes itself with command blocks is not finished until
+     * they have run, and a generated copy read before its chunk ticked still holds
+     * them. This is the number that tells the two apart.
+     */
+    public int commandBlocks() {
+        int n = 0;
+        for (int cell : cells) {
+            if (palette.get(cell).getBlock()
+                    instanceof net.minecraft.world.level.block.CommandBlock) {
+                n++;
+            }
+        }
+        return n;
     }
 }

@@ -89,6 +89,55 @@ public final class VerifyCommand {
     private static final class Seen {
         int chunks;
         final List<JsonObject> samples = new ArrayList<>();
+        /** Each list of parts a copy was built from, and each height, met so far. */
+        final Set<String> variants = new LinkedHashSet<>();
+        final Set<Integer> floors = new java.util.TreeSet<>();
+
+        /**
+         * Keep a copy as a sample if it shows something the samples do not.
+         *
+         * <p>The first copies found were the samples, and a building that comes in
+         * three heights gave two of one and none of another: reported from a tower
+         * of six to eight storeys whose samples were six, six and eight. Now a
+         * copy of a height not yet sampled, or built from a list of parts not yet
+         * sampled, takes the place of a sample that repeats another.
+         */
+        void offer(JsonObject sample, int most) {
+            chunks++;
+            String parts = sample.get("parts").toString();
+            int height = sample.get("floors").getAsInt();
+            boolean newParts = variants.size() < 256 && variants.add(parts);
+            boolean newHeight = floors.add(height);
+            if (samples.size() < most) {
+                samples.add(sample);
+                return;
+            }
+            if (!newParts && !newHeight) {
+                return;
+            }
+            for (int i = samples.size() - 1; i >= 0; i--) {
+                if (repeats(i, newHeight)) {
+                    samples.set(i, sample);
+                    return;
+                }
+            }
+        }
+
+        /** Whether another sample has this one's height, or its parts. */
+        private boolean repeats(int i, boolean byHeight) {
+            JsonObject one = samples.get(i);
+            for (int j = 0; j < samples.size(); j++) {
+                if (j == i) {
+                    continue;
+                }
+                JsonObject other = samples.get(j);
+                if (byHeight ? one.get("floors").equals(other.get("floors"))
+                        : one.get("parts").equals(other.get("parts"))) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private static int verify(CommandContext<CommandSourceStack> ctx, int radius,
@@ -115,8 +164,20 @@ public final class VerifyCommand {
         Set<String> wanted = new LinkedHashSet<>();
         List<String> named = new ArrayList<>();
         ChunkPos centre = new ChunkPos(BlockPos.containing(source.getPosition()));
+        int most = 3;
         for (String word : words.trim().split("\\s+")) {
-            if (word.startsWith("centre=")) {
+            if (word.startsWith("samples=")) {
+                try {
+                    most = Integer.parseInt(word.substring(8));
+                } catch (NumberFormatException e) {
+                    most = 0;
+                }
+                if (most < 1 || most > 8) {
+                    Chat.fail(source, "That is not a number of samples", word,
+                            "samples=1 to samples=8. Three without it");
+                    return 0;
+                }
+            } else if (word.startsWith("centre=")) {
                 try {
                     String[] at = word.substring(7).split(",");
                     centre = new ChunkPos(Integer.parseInt(at[0]),
@@ -169,25 +230,18 @@ public final class VerifyCommand {
                 String id = String.valueOf(info.getBuilding().getId());
                 JsonObject sample = sample(info, cx, cz);
                 box(level, sample, id, 1, 1);
-                Seen seen = buildings.computeIfAbsent(id, k -> new Seen());
-                seen.chunks++;
-                if (seen.samples.size() < 3) {
-                    seen.samples.add(sample);
-                }
+                buildings.computeIfAbsent(id, k -> new Seen()).offer(sample, most);
                 ILostChunkInfo.MultiBuildingInfo multi = info.multiBuildingPos.isMulti()
                         ? info.getMultiBuildingInfo() : null;
                 if (multi != null && multi.offsetX() == 0 && multi.offsetZ() == 0) {
                     Seen whole = multis.computeIfAbsent(
                             String.valueOf(multi.buildingType()), k -> new Seen());
-                    whole.chunks++;
-                    if (whole.samples.size() < 3) {
-                        JsonObject o = sample.deepCopy();
-                        o.addProperty("chunksX", multi.w());
-                        o.addProperty("chunksZ", multi.h());
-                        box(level, o, String.valueOf(multi.buildingType()),
-                                multi.w(), multi.h());
-                        whole.samples.add(o);
-                    }
+                    JsonObject o = sample.deepCopy();
+                    o.addProperty("chunksX", multi.w());
+                    o.addProperty("chunksZ", multi.h());
+                    box(level, o, String.valueOf(multi.buildingType()),
+                            multi.w(), multi.h());
+                    whole.offer(o, most);
                 }
             }
         }
@@ -387,6 +441,7 @@ public final class VerifyCommand {
                 new BlockPos(cx * 16, span[0], cz * 16), w * 16,
                 span[1] - span[0] + 1, h * 16);
         sample.addProperty("blocks", volume.solid());
+        sample.addProperty("commandBlocks", volume.commandBlocks());
         JsonObject counts = new JsonObject();
         volume.counts().entrySet().stream().limit(12)
                 .forEach(e -> counts.addProperty(e.getKey(), e.getValue()));
@@ -399,6 +454,12 @@ public final class VerifyCommand {
             JsonObject o = new JsonObject();
             o.addProperty("id", e.getKey());
             o.addProperty("chunks", e.getValue().chunks);
+            // How many different lists of parts its copies were built from, and
+            // each height it came in: what the samples have to cover.
+            o.addProperty("variants", e.getValue().variants.size());
+            JsonArray heights = new JsonArray();
+            e.getValue().floors.forEach(heights::add);
+            o.add("floors", heights);
             JsonArray samples = new JsonArray();
             e.getValue().samples.forEach(samples::add);
             o.add("samples", samples);

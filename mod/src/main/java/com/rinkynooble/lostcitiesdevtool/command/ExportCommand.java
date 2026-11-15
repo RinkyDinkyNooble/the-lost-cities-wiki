@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
+import com.rinkynooble.lostcitiesdevtool.workshop.Baselines;
 import com.rinkynooble.lostcitiesdevtool.workshop.Exporter;
 import com.rinkynooble.lostcitiesdevtool.core.Layout;
 import com.rinkynooble.lostcitiesdevtool.core.Reply;
@@ -148,6 +149,22 @@ public class ExportCommand {
         Reply.data("licences", result.licences());
         Reply.data("ms", took);
         Reply.data("folder", result.root().toString());
+        // What a person changed since each plot was imported or pasted, beside the
+        // pack and not in it: the pack is the whole building and says nothing of
+        // which sixteen cells of it are new.
+        Baselines.Written changes = null;
+        try {
+            changes = Baselines.write(source.getServer(), workshop, result.root(), only);
+        } catch (IOException | RuntimeException e) {
+            // The pack is the export. A list of changes that could not be made
+            // is said, and does not turn a pack that was written into a failure.
+            Chat.warn(source, "The pack was written, and its changes.json was not: "
+                    + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+        if (changes != null) {
+            Reply.data("changes", changes.file().toString());
+            Reply.data("changedCells", changes.changed());
+        }
 
         Chat.header(source, "Exported", name);
         if (only != null) {
@@ -169,6 +186,10 @@ public class ExportCommand {
         }
         Chat.kv(source, "took", took + " ms");
         Chat.path(source, "written to", result.root().toString());
+        if (changes != null) {
+            Chat.kv(source, "changed since filled", changes.changed() + " cells on "
+                    + changes.plots() + " plots, in changes.json");
+        }
 
         for (Finding f : result.findings()) {
             Chat.warn(source, f.message());

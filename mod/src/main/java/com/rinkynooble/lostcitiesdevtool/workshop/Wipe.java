@@ -116,6 +116,8 @@ public final class Wipe {
         // The statements imported assets brought with them go with the assets. The
         // backup was written before any of this, so it still carries them.
         Attribution.forget(server);
+        // What each plot was compared with described a building that is gone.
+        Baselines.forgetAll(server);
         Workshop.build(level);
         return emptied;
     }

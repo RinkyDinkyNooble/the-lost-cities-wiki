@@ -23,7 +23,9 @@ server needs RCON on (`enable-rcon=true` and a password in `server.properties`),
 which is where the port and password are read from.
 
 `--server` can be left off when `LCDEV_SERVER` is set, and `--java` when Java 17
-is the `java` on the path or `LCDEV_JAVA` names it.
+is the `java` on the path or `LCDEV_JAVA` names it. `--port` and `--rcon-port`
+(`LCDEV_PORT`, `LCDEV_RCON_PORT`) give the server its ports: `start` writes them
+into `server.properties`, so a second server on one machine needs no edit.
 
 Why a restart is a verb here and not a command in the game: Lost Cities reads its
 buildings when the server starts and never again, so a pack exported a moment ago
@@ -133,7 +135,7 @@ class Rcon:
 # --------------------------------------------------------------------- server
 
 class Server:
-    def __init__(self, folder, java):
+    def __init__(self, folder, java, port=None, rcon_port=None):
         self.folder = os.path.abspath(folder)
         self.java = java
         if not os.path.isfile(os.path.join(self.folder, "server.properties")):
@@ -149,8 +151,11 @@ class Server:
                 "rcon.password"):
             raise Refused("RCON is off. Set enable-rcon=true and rcon.password in "
                           "server.properties, then start the server")
-        self.port = int(self.properties.get("rcon.port", "25575"))
-        self.game_port = int(self.properties.get("server-port", "25565"))
+        # A port named by the caller wins over the file, and `start` writes it
+        # into the file: two servers on one machine both want 25565 and 25575,
+        # and the RCON port has no other way in.
+        self.port = int(rcon_port or self.properties.get("rcon.port", "25575"))
+        self.game_port = int(port or self.properties.get("server-port", "25565"))
         self.world = os.path.join(self.folder, self.properties.get("level-name",
                                                                     "world"))
         self.config = os.path.join(self.folder, "config")
@@ -212,9 +217,10 @@ class Server:
         if not args:
             raise Refused("no Forge launch arguments under libraries/ in %s, so this "
                           "is not an installed Forge server" % self.folder)
+        self.write_ports()
         os.makedirs(os.path.join(self.folder, "logs"), exist_ok=True)
-        log = open(os.path.join(self.folder, "logs", "lcdev-console.log"), "w",
-                   encoding="utf-8")
+        console = os.path.join(self.folder, "logs", "lcdev-console.log")
+        log = open(console, "w", encoding="utf-8")
         flags = 0
         if os.name == "nt":
             flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
@@ -227,17 +233,81 @@ class Server:
         except OSError as e:
             raise Refused("could not run %s: %s. Name a Java 17 with --java or "
                           "LCDEV_JAVA" % (self.java, e))
+        finally:
+            log.close()
+        self.proc = proc
         deadline = time.time() + START_SECONDS
         while time.time() < deadline:
             if proc.poll() is not None:
-                raise Refused("the server stopped while starting, exit code %s. Its "
-                              "output is in logs/lcdev-console.log" % proc.returncode)
-            if self.running():
+                raise Refused("the server stopped while starting, exit code %s%s. "
+                              "Its output is in logs/lcdev-console.log"
+                              % (proc.returncode, self.why_stopped(console)))
+            said = self.console(console)
+            # Only once this server's own output says it opened RCON. While it
+            # loads it holds the world and answers nothing, and another server
+            # answering on its RCON port in that time would pass for it.
+            if "RCON running on" in said and self.running():
                 return {"ok": True, "started": True, "running": True,
+                        "port": self.game_port, "rconPort": self.port,
                         "seconds": round(START_SECONDS - (deadline - time.time()))}
+            if "Unable to initialise RCON" in said:
+                # The server is up and nothing can reach it, this included. It is
+                # this one's own process, started a moment ago, so it is ended.
+                proc.kill()
+                proc.wait()
+                raise Refused("port %d, this server's RCON port, was taken by "
+                              "another program after this looked and before the "
+                              "server opened it. The server was started without "
+                              "RCON and has been ended. Give it another port with "
+                              "--rcon-port or LCDEV_RCON_PORT" % self.port)
             time.sleep(2)
         raise Refused("the server did not answer RCON within %d seconds. Its output "
                       "is in logs/lcdev-console.log" % START_SECONDS)
+
+    @staticmethod
+    def console(path):
+        try:
+            return open(path, encoding="utf-8", errors="replace").read()
+        except OSError:
+            return ""
+
+    def why_stopped(self, path):
+        """What the server's own output says ended it, as the end of a sentence.
+
+        Reported from two servers on one machine: the other one restarted between
+        this looking at the port and the server opening it, and the reply was an
+        exit code of 0 with the reason three screens up a log.
+        """
+        text = self.console(path)
+        if "FAILED TO BIND TO PORT" in text:
+            return (": it could not open port %d, its game port, which another "
+                    "program took after this looked. Give it another port with "
+                    "--port or LCDEV_PORT" % self.game_port)
+        if "session.lock" in text or "already locked" in text:
+            return ": another server holds its world"
+        for line in reversed(text.splitlines()):
+            if "ERROR" in line or "FATAL" in line or "Exception" in line:
+                return ": " + line.strip()[:240]
+        return ""
+
+    def write_ports(self):
+        """Put the ports this was given into server.properties, the others kept."""
+        wanted = {"server-port": str(self.game_port), "rcon.port": str(self.port)}
+        if all(self.properties.get(k, d) == v for (k, v), d in zip(
+                wanted.items(), ("25565", "25575"))):
+            return
+        path = os.path.join(self.folder, "server.properties")
+        lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+        for key, value in wanted.items():
+            for i, line in enumerate(lines):
+                if line.split("=", 1)[0].strip() == key:
+                    lines[i] = "%s=%s" % (key, value)
+                    break
+            else:
+                lines.insert(len(lines) - (lines[-1] == ""), "%s=%s" % (key, value))
+            self.properties[key] = value
+        with open(path, "w", encoding="utf-8", newline="\n") as out:
+            out.write("\n".join(lines))
 
     def stop(self):
         if not self.running():
@@ -401,21 +471,28 @@ def main(argv):
     args = list(argv)
     server = os.environ.get("LCDEV_SERVER")
     java = os.environ.get("LCDEV_JAVA", "java")
-    while args and args[0] in ("--server", "--java"):
+    ports = {"--port": os.environ.get("LCDEV_PORT"),
+             "--rcon-port": os.environ.get("LCDEV_RCON_PORT")}
+    while args and args[0] in ("--server", "--java", "--port", "--rcon-port"):
         if len(args) < 2:
             raise Refused("%s takes a value" % args[0])
         if args[0] == "--server":
             server = args[1]
-        else:
+        elif args[0] == "--java":
             java = args[1]
+        else:
+            ports[args[0]] = args[1]
         args = args[2:]
+    for name, value in ports.items():
+        if value is not None and not (value.isdigit() and 0 < int(value) < 65536):
+            raise Refused("%s takes a port number, and was given %s" % (name, value))
     if not args:
         raise Refused("no verb. One of: cmd, at, start, stop, status, install, "
                       "uninstall, verify, survey")
     if not server:
         raise Refused("no server. Name its folder with --server or LCDEV_SERVER")
     verb, rest = args[0], args[1:]
-    s = Server(server, java)
+    s = Server(server, java, ports["--port"], ports["--rcon-port"])
 
     if verb == "cmd" and rest:
         return s.run(" ".join(rest))

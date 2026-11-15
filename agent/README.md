@@ -20,6 +20,16 @@ python lcdev.py --server <server folder> <verb> ...
 
 `--server` can be left off when `LCDEV_SERVER` is set.
 
+| Option | Environment | Does |
+|---|---|---|
+| `--server <folder>` | `LCDEV_SERVER` | The server's folder |
+| `--java <path>` | `LCDEV_JAVA` | The Java 17 to start it with |
+| `--port <n>` | `LCDEV_PORT` | The game port. `start` writes it into `server.properties` |
+| `--rcon-port <n>` | `LCDEV_RCON_PORT` | The RCON port, written the same way. Give it on every call, or let the file `start` wrote answer for it |
+
+Two servers on one machine both want 25565 and 25575. Give the second one its
+own pair here and nothing has to be edited by hand.
+
 ## Verbs
 
 | Verb | Does |
@@ -49,6 +59,17 @@ with a reason of its own.
 Nothing here stops two programs driving one server at once. A single command is
 whole, but a loop is many commands, and a second caller's `stop` or `verify` lands
 in the middle of the first one's. Take a lock of your own round a loop.
+
+### What needs a restart, and what does not
+
+| Work | Restart |
+|---|---|
+| Building on a plot, `look`, `diff`, `schem`, `script`, `note`, `export` | No. `start` once and leave the server up: each is one command, a second or two |
+| `survey`, and `look` at a generated copy | No |
+| A pack that changed on disk: `verify`, or anything that should generate from new files | Yes. Lost Cities reads its buildings as the server starts and has no way to read them again. About 20 seconds here, 30 with nine mods |
+
+So a check of a file against the world (`schem place`, `look`, `diff`) costs
+seconds on a server that is already up. Only a changed pack costs a start.
 
 ## The reply
 
@@ -195,20 +216,52 @@ placed. `data.settings` in the reply is what it set.
 | Larger than the plot | Refused, with the row that fits |
 
 `look` writes this same format, so a plot read with `look` can be edited and
-placed again.
+placed again. What `look` adds to an entry that has `nbt` is for reading and is
+ignored on the way back in:
+
+| In a palette entry | Holds |
+|---|---|
+| `nbt` | The block entity's data as text. The one `schem place` reads |
+| `tag` | The same data as an object: `entry["tag"]["Command"]`, not a search through text |
+| `lootTable` | The loot table by name, when the data has one. A container has data with or without a table, so "carries data" proves nothing; this does |
 
 ## Looking
 
-`at <plot> lcdev look`, or `cmd lcdev look <x1> <y1> <z1> <x2> <y2> <z2> [name]`
-for any box. Files go in `config/lostcitiesdevtool/views/<name>/`, and their
-paths are in `data.images` and `data.text`.
+`at <plot> lcdev look [name] [cut=<n>]`, or
+`cmd lcdev look <x1> <y1> <z1> <x2> <y2> <z2> [name] [cut=<n>]` for any box.
+Files go in `config/lostcitiesdevtool/views/<name>/`, and their paths are in
+`data.images`, `data.plans` and `data.text`.
 
 | File | Shows |
 |---|---|
-| `blocks.json` | The box as a text building |
+| `blocks.json` | The box as a text building, with any `notes` left on it |
 | `north.png`, `east.png`, `south.png`, `west.png` | Each side as seen from outside, standing back from it |
 | `top.png` | From above, north at the top |
-| `sheet.png` | All five on one image, lettered N E S W T. Read this one |
+| `sheet.png` | All five on one image, lettered N E S W T. Read this one for the outside |
+| `plan-0.png`, `plan-1.png`, ... | One level each, from above, with everything over it taken away |
+| `plans.png` | Every plan on one image, numbered from the lowest level. Read this one for the inside |
+
+### Inside a building
+
+The five views show walls and a roof. A plan looks down into one level of six
+layers from its top layer, so it shows the floor, what stands on it and what
+hangs under the ceiling, the way a floor plan is drawn. Level 0 is the lowest
+six layers of the box.
+
+| In `data.plans` | Holds |
+|---|---|
+| `level` | Counted from the bottom of the box |
+| `fromY`, `toY` | The layers it shows, `toY` being the one looked down from |
+| `blocks` | How many blocks stand in them. A level with none has no `image` |
+| `image` | The picture |
+
+`cut=<n>` looks down from layer `n` of each level, 0 to 5. The default is 5, the
+whole level. A building whose ceiling is built into the top of a level hides its
+rooms under it: `cut=4` leaves that layer out.
+
+For a box that is not cut in levels of six, a ship's decks say, look at each
+deck as a box of its own, from its floor to under its ceiling: `top.png` of that
+box is its plan.
 
 A square is a block in its map colour, cut to the block's own outline: a slab is
 half a square, a stair is a square with a corner out of it, a pane seen edge on
@@ -223,6 +276,87 @@ generation changed.
 
 A plot's picture is as tall as its levels, so a building 21 high is drawn 24 high
 with three empty layers above it.
+
+`data.commandBlocks` is how many command blocks stand in the box. A building
+that finishes itself with command blocks still holds them until its chunk has
+ticked, so a generated copy that counts any was read before it was done.
+
+## What a person changed
+
+A person looks at a build, changes a few cells and hands it back. `diff` names
+those cells and no others. It reads the world, so it does not depend on a
+clipboard somebody copied before their last change.
+
+| Command | Compares |
+|---|---|
+| `at <plot> lcdev diff` | The plot with how it stood when `import` or `schem place` last filled it |
+| `at <plot> lcdev diff <file> [corner] [y=<n>]` | The plot with a file, set down where `schem place` with the same words would set it |
+| `cmd execute in <dimension> run lcdev diff <file> <x> <y> <z>` | Any box with a file whose lowest north west corner is at that block, which is where `/place template` puts one |
+
+| In `data` | Holds |
+|---|---|
+| `changed` | How many cells differ |
+| `byKind` | How many of each kind |
+| `sideEffects` | How many look like use and not building |
+| `cells` | The first 200. `listed` is how many that is |
+| `file` | `diff.json`, which holds every cell |
+| `notes` | The notes left in the box |
+
+| In a cell | Holds |
+|---|---|
+| `x`, `y`, `z` | From the box's corner: east, up, south. On a plot these are the `~x ~y ~z` of `at` |
+| `kind` | `added`, `removed`, `block` (another block), `state` (the same block turned or reshaped), `tag` (the same state, other data) |
+| `was`, `now` | The block with its state, as a command takes it |
+| `wasTag`, `nowTag` | The block entity's data, when it differs |
+| `wasLootTable`, `nowLootTable` | The loot table on each side, when there is one |
+| `sideEffect` | `opened`: a container that had a loot table and has none now, so somebody looked in it and it holds what it rolled. `toggled`: only `open`, `powered`, `lit` or `triggered` differs, as on a door left open. Absent on a change somebody built |
+
+Against a file, a block entity matches when the world holds what the file asks
+for: the game adds keys of its own, and a command block arrives in the workshop
+with `auto` off. Measured: a door, a chest with a loot table and a command block
+set to run, pasted and untouched, differ from their file in 0 cells.
+
+`diff` with no file needs the plot to have been filled by build dev3 or later.
+A plot filled before that answers `ok: false`; import or paste it again, or
+compare it with a file.
+
+**`export` writes the same list beside the pack**, as `changes.json` in the
+export's folder, with its path in `data.changes`: for each plot that was filled
+by an import or a paste, the cells changed since, up to 5,000 a plot, and its
+notes. `noBaseline` lists the plots it had nothing to compare with. So an
+export a person sends already says which sixteen cells of 7,200 are theirs.
+
+### Handing over a touch-up that is not on a plot
+
+A person who changed a generated building, or anything else in a world, runs
+one command in their game and sends the folder it names:
+
+```
+/lcdev look <x1> <y1> <z1> <x2> <y2> <z2> touchup
+```
+
+That writes the box from the world, states and block entity data included, to
+`config/lostcitiesdevtool/views/touchup/blocks.json`. Put the file among the
+schematics of a server that holds the build as it was, and
+`lcdev diff <that file> <x> <y> <z>` there names the cells they changed.
+
+### Notes
+
+`/lcdev note <words>` leaves words on the block a player is looking at, within
+32 blocks. From a program it goes on the block the command stands on:
+`cmd execute in <dimension> positioned <x> <y> <z> run lcdev note <words>`.
+
+| Command | Does |
+|---|---|
+| `lcdev note <words>` | Leaves a note. One a block: a second replaces the first |
+| `lcdev note list` | Every note in the dimension, with its place |
+| `lcdev note clear` | Takes away the one looked at, or stood on |
+| `lcdev note clear all` | Takes away every note in the dimension |
+
+A note is `{x, y, z, text, block}`, placed from the corner of whatever box it
+is read in. `look` gives them in `data.notes` and in `blocks.json`, `diff` in
+`data.notes`, and an export in `changes.json`. A note is on a place and stays
+when the block there changes.
 
 ## Settings an export needs
 
@@ -269,6 +403,7 @@ which from the driver is the world's spawn, unless a word moves it.
 | `centre=<x>,<z>` | Puts the middle of the square on that chunk. A pack laid out in regions has buildings no square round the spawn reaches |
 | A namespace, as in `town` | Lists that namespace's buildings no chunk chose. `verify` gives the pack's own without being asked |
 | A building, as in `town:townhouse` | Generates that one before the others |
+| `samples=<n>` | Up to `n` samples of each building, 1 to 8. Three without it |
 
 A run generates the first chunk of each building it found, 64 chunks at most.
 The buildings named come first, then those of the namespaces given, then the
@@ -278,13 +413,17 @@ rest, so in a pack larger than that the ones asked about are the ones generated.
 |---|---|
 | `centreChunkX`, `centreChunkZ`, `radius`, `chunks` | The square that was looked at |
 | `cityChunks`, `buildingChunks` | How much of the square is city, and how much of that is built on |
-| `buildings` | `{id, chunks, samples}` for each building chosen, the pack's and Lost Cities' own |
+| `buildings` | `{id, chunks, variants, floors, samples}` for each building chosen, the pack's and Lost Cities' own. `floors` is every height it was met at, and `variants` how many different lists of parts its copies were built from |
 | `multibuildings` | The same for each multibuilding placed whole, with `chunksX` and `chunksZ` |
 | `neverChosenCount`, `neverChosen` | How many buildings of the namespaces no chunk chose, and the first hundred of them |
 | `namedNotChosen` | The buildings asked for by name that no chunk in the square chose |
 | `faults`, `planFaults` | `{chunkX, chunkZ, fault}` for each chunk that failed. Any makes `ok` false |
 
-A sample is one place a building was chosen for, up to three a building:
+A sample is one place a building was chosen for, up to three a building. They
+are chosen to differ: a copy of a height not sampled yet, or built from a list
+of parts not sampled yet, takes the place of a sample that repeats another. So
+a building that comes in three heights has one sample of each, and when
+`floors` lists more heights than there are samples, `samples=<n>` covers them.
 
 | In a sample | Holds |
 |---|---|
@@ -294,6 +433,7 @@ A sample is one place a building was chosen for, up to three a building:
 | `look` | The `lcdev look` command for its box. Run it under `execute in <dimension> run`. On every sample: looking at a box is what generates it, so it works on one this run did not reach |
 | `generated` | Whether this run generated it. The two below are there only when it did |
 | `blocks` | How many blocks generated |
+| `commandBlocks` | How many of them are command blocks. Above 0, the copy was read before its command blocks ran |
 | `counts` | The twelve commonest of them. `look` gives every one |
 
 Only the first chunk of each building is generated, 64 chunks at most, so
@@ -355,7 +495,9 @@ uninstall                                      after a stop, when done
 
 | Reply | Cause | Do |
 |---|---|---|
-| `port 25565, this server's game port, is held by another program` | Another server is running on this machine | Stop it, or change `server-port` |
+| `port 25565, this server's game port, is held by another program` | Another server is running on this machine | Stop it, or give this one `--port` |
+| `the server stopped while starting ... it could not open port 25565` | Another program took the port between the look at it and the server opening it | Start again, or give this one `--port` |
+| `port 25575, this server's RCON port, was taken ... has been ended` | The same, for RCON. The server came up with no way to reach it, so the driver ended the process it had started | Start again, or give this one `--rcon-port` |
 | `a server holds this world and does not answer RCON` | It is still starting or stopping | Wait and try again |
 | `a server answers RCON on port 25575 and does not hold the world` | Another server has the same RCON port and password. Nothing was sent to it | Give this server its own `rcon.port` |
 | `the server did not answer in JSON` | The command threw inside the server, and the text after the colon says what. Or the DevTool on the server is missing or too old | Read the text. Install the DevTool this file came with |
@@ -369,6 +511,17 @@ The build is the number after `dev` in the jar's name.
 
 | Build | Changed for a caller |
 |---|---|
+| dev3 | `lcdev diff`: the cells a person changed, against a file or against how the plot was last imported or pasted |
+| | `export` writes `changes.json` beside the pack: what changed on each plot since it was filled |
+| | `look` writes a plan of every level, `plan-<n>.png` and `plans.png`, and takes `cut=<n>` |
+| | `look` on a plot takes a name for its folder |
+| | A palette entry in `blocks.json` has `tag`, the data as an object, and `lootTable` |
+| | `lcdev note`: words left on a block, handed on by `look`, `diff` and `export` |
+| | Samples of a building cover its heights and its lists of parts. `samples=<n>`, `variants`, `floors` |
+| | `commandBlocks` in `look` and in a generated sample |
+| | `--port` and `--rcon-port`. `start` answers with `port` and `rconPort` |
+| | A port taken after `start` looked is named in the refusal, from the server's own output |
+| | `start` waits for the server's own word that RCON is open, so another server answering on that port while this one loads is not taken for it |
 | dev2 | `survey`, for a pack this did not install, in any dimension |
 | | `verify` and `survey` take `centre=<x>,<z>` and building names after the radius; named buildings are generated first |
 | | Every sample has `look`, generated or not. `generated` says which |
@@ -384,3 +537,9 @@ The build is the number after `dev` in the jar's name.
 - The driver ran on Windows only.
 - Roads, bridges, parks and the other rows were not built end to end. Buildings,
   one multibuilding and one street part were.
+- `diff` was measured on a plot and on a box in the workshop. Against a
+  generated city, and with a file saved by another tool, it was not run.
+- A note left by a player looking at a block. Every note here was left by
+  position.
+- A plan was looked at on a tower with one room. Whether `cut=5` or `cut=4` reads
+  better on a furnished building was not measured.

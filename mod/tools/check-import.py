@@ -160,6 +160,30 @@ try:
                 fail("only %d solid blocks pasted, so the palette did not resolve"
                      % placed)
 
+            # An imported plot is kept as it was imported, so that what a person
+            # changes on it afterwards can be told from everything they did not.
+            def since(plot):
+                raw = con.command("lcdev json lcdev at %s lcdev diff" % plot)
+                try:
+                    return json.loads(raw)
+                except ValueError:
+                    return {"ok": None, "data": {}, "failures": [raw[:120]]}
+            before = since(sample)
+            con.command("lcdev at %s setblock ~3 ~200 ~3 minecraft:emerald_block"
+                        % sample)
+            after = since(sample)
+            cells = [(c["x"], c["y"], c["z"], c["kind"])
+                     for c in after["data"].get("cells", [])]
+            print("  changed since the import: %s, then one block set: %s"
+                  % (before["data"].get("changed"), cells))
+            if before["ok"] is not True or before["data"].get("changed") != 0:
+                fail("a plot just imported is not kept as imported: %s %s"
+                     % (before["data"].get("changed"), before["failures"][:1]))
+            if cells != [(3, 200, 3, "added")]:
+                fail("one block set on an imported plot is not the one change "
+                     "since the import: %s" % cells)
+            con.command("lcdev at %s setblock ~3 ~200 ~3 minecraft:air" % sample)
+
         # Every plot the import filled has to have a floor under it. A row that
         # grew past its catalogue size is laid out by the same build that paints
         # the floors, so a building standing on bare bedrock means the two went

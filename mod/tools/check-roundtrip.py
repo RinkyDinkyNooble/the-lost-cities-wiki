@@ -528,6 +528,20 @@ if not os.path.isdir(first):
     fail("the imported pack did not export again")
 else:
     after = tree(first)
+    # Beside the pack and not of it: what changed on each plot since it was
+    # imported. The first export was of plots built by command, which have
+    # nothing to be compared with, so it has no such file. This one must say
+    # that an import followed at once by an export changed no cell.
+    changes = after.pop("changes.json", None)
+    doc = json.loads(changes.decode("utf-8")) if changes else {}
+    print("  changes.json: %s cells changed on %d plots, %d plots with nothing kept"
+          % (doc.get("changed"), len(doc.get("plots", [])),
+             len(doc.get("noBaseline", []))))
+    if not doc.get("plots") or doc.get("changed") != 0 or doc.get("noBaseline"):
+        fail("an imported workshop exported at once does not report every plot "
+             "as unchanged since its import: %s changed, %d plots, %s with "
+             "nothing kept" % (doc.get("changed"), len(doc.get("plots", [])),
+                               doc.get("noBaseline")))
     print("  files: %d, bytes: %d"
           % (len(after), sum(len(v) for v in after.values())))
     only_before = sorted(set(before) - set(after))

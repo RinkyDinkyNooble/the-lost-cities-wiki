@@ -38,6 +38,17 @@ The server is started and stopped by the driver too. What it asserts:
 
  10. **A server that answers RCON and does not hold this world is not this one.**
      Nothing is sent to it, and `start` refuses for the RCON port it holds.
+
+ 11. **A port taken after `start` looked is still the reason given.** With the
+     game port taken the server's own "failed to bind" is in the reply. With the
+     RCON port taken the server that came up unreachable is ended, and another
+     server answering on that port is not taken for it.
+
+ 12. **`--port` and `--rcon-port` give the server its ports**, written into
+     `server.properties` by `start`.
+
+Inside 4 and 5b: **the samples of a building cover its heights**, one of each
+before a second of any, and `samples=` asks for more of them.
 """
 import atexit
 import io
@@ -101,12 +112,18 @@ if os.path.isdir(LC_CONFIG):
     shutil.copytree(LC_CONFIG, KEPT_CONFIG)
 
 
+PROPERTIES = os.path.join(SERVER, "server.properties")
+KEPT_PROPERTIES = io.open(PROPERTIES, "rb").read()
+
+
 def restore():
     """Stop the server this started and put the rig back, whatever happened."""
     try:
         lcdev("stop", timeout=300)
     except Exception as e:  # noqa: BLE001
         print("could not stop the server: %r" % e)
+    # Case 12 has the driver write other ports into the rig's own file.
+    io.open(PROPERTIES, "wb").write(KEPT_PROPERTIES)
     jar = globals().get("dest")
     if jar and os.path.isfile(jar):
         os.remove(jar)
@@ -303,6 +320,38 @@ if not halls:
 elif (whole.get("chunksX"), whole.get("chunksZ")) != (2, 1) or whole.get(
         "counts", {}).get("minecraft:lapis_block", 0) < 12 * 92 // 2:
     fail("the generated hall is not two chunks of lapis: %s" % whole)
+if ours and sample.get("commandBlocks") != 0:
+    fail("a generated sample with no command block in it does not count 0: %s"
+         % sample.get("commandBlocks"))
+
+
+def uncovered(buildings, most):
+    """The buildings whose samples repeat a height while another went unsampled."""
+    out = []
+    for b in buildings:
+        sampled = {s.get("floors") for s in b.get("samples", [])}
+        if len(sampled) < min(most, len(b.get("floors", [])), b.get("chunks", 0)):
+            out.append((b.get("id"), b.get("floors"), sorted(sampled)))
+    return out
+
+
+# Lost Cities' own buildings come in many heights, and the city mixes them in.
+several = [b for b in data.get("buildings", []) if len(b.get("floors", [])) > 1]
+missed = uncovered(data.get("buildings", []), 3)
+print("   buildings met at more than one height: %d of %d, the tallest spread %s"
+      % (len(several), len(data.get("buildings", [])),
+         max((b.get("floors") for b in several), key=len, default=None)))
+print("   whose three samples leave a height out while repeating one: %s"
+      % missed[:3])
+if len(several) < 3:
+    fail("the fixture is wrong: fewer than three buildings came in more than "
+         "one height, so nothing shows what the samples cover")
+if missed:
+    fail("the samples of %d buildings repeat a height and leave another out: %s"
+         % (len(missed), missed[:2]))
+if ours and ours[0].get("variants") != 1:
+    fail("the tower is built one way and its variants are %s"
+         % ours[0].get("variants"))
 
 # -------------------------------------------------------------------- 5
 print("5. the box verify hands back can be looked at")
@@ -338,8 +387,20 @@ else:
 # ------------------------------------------------------------------- 5b
 print("5b. survey: a pack already in place, a centre, a building asked for")
 code, reply = lcdev("survey", CITY, "4", "centre=40,40", NS, NS + ":tower",
-                    NS + ":orphan")
+                    NS + ":orphan", "samples=5")
 data = reply.get("data", {})
+most = max((len(b.get("samples", [])) for b in data.get("buildings", [])),
+           default=0)
+print("   samples=5: the most samples of one building %d, heights left out %s"
+      % (most, uncovered(data.get("buildings", []), 5)[:2]))
+if most != 5:
+    fail("samples=5 gave a building %d samples at most" % most)
+if uncovered(data.get("buildings", []), 5):
+    fail("with samples=5 a building's samples still repeat a height and leave "
+         "another out")
+refused = lcdev("survey", CITY, "4", "samples=9")
+if refused[0] != 1 or "samples" not in why(refused[1]):
+    fail("samples=9 was not refused")
 print("   survey: exit %d, centre %s,%s, %s chunks, never chosen %s of them, "
       "asked for and not chosen %s" % (
           code, data.get("centreChunkX"), data.get("centreChunkZ"),
@@ -507,6 +568,111 @@ if guarded:
 else:
     print("   start with the RCON port held: not run, the port guard is missing")
 other.listener.close()
+
+# ------------------------------------------------------------------- 11
+print("11. a port taken after start looked")
+# The driver as a module, with its look at the ports switched off, which is what
+# a port taken a moment after the look amounts to. Should a start pass for one
+# that worked while another server answers, this server is up with nothing able
+# to reach it, so the process that started it ends it.
+RACE = (
+    "import json, sys\n"
+    "sys.path.insert(0, 'agent')\n"
+    "import lcdev\n"
+    "lcdev.Server.held = staticmethod(lambda port: None)\n"
+    "s = lcdev.Server(sys.argv[1], sys.argv[2])\n"
+    "try:\n"
+    "    out = s.start()\n"
+    "    if out.get('started') and getattr(s, 'proc', None) is not None:\n"
+    "        s.proc.kill()\n"
+    "        s.proc.wait()\n"
+    "except lcdev.Refused as e:\n"
+    "    out = {'ok': False, 'why': str(e)}\n"
+    "print(json.dumps(out))\n")
+
+
+def race():
+    done = subprocess.run([sys.executable, "-c", RACE, SERVER, rig.java()],
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=900)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        fail("the driver as a module did not print JSON: %r %r"
+             % (done.stdout[:200], done.stderr[-300:]))
+        return {}
+
+
+def let_go():
+    """Wait for the world to be free of a server that was ended."""
+    sys.path.insert(0, "agent")
+    import lcdev as driver
+    for _ in range(60):
+        if not driver.Server(SERVER, rig.java()).locked():
+            return
+        time.sleep(2)
+    fail("a server still holds the world two minutes after it was ended")
+
+
+holder = socket.socket()
+holder.bind(("0.0.0.0", port))
+holder.listen(1)
+began = time.time()
+reply = race()
+holder.close()
+let_go()
+print("   game port: %d seconds, %s" % (time.time() - began,
+                                        str(reply.get("why"))[:150]))
+if reply.get("ok") is not False or "could not open port %d" % port not in str(
+        reply.get("why")):
+    fail("a server that failed to bind its game port is not said to have: %s"
+         % reply)
+other = OtherServer(rcon_port)
+other.start()
+began = time.time()
+reply = race()
+let_go()
+print("   RCON port: %d seconds, %s" % (time.time() - began,
+                                        str(reply.get("why") or reply)[:150]))
+print("   the other server was asked: %s" % other.asked)
+if reply.get("started"):
+    fail("a start passed for one that worked while another server answered on "
+         "this one's RCON port")
+if "port %d, this server's RCON port, was taken" % rcon_port not in str(
+        reply.get("why")):
+    fail("a server that could not open its RCON port is not said to have been "
+         "started without it and ended: %s" % reply)
+other.listener.close()
+if lcdev("status")[1].get("running") is not False:
+    fail("a server is running after two starts that could not open a port")
+
+# ------------------------------------------------------------------- 12
+print("12. ports by argument")
+GAME, RCON = "25645", "25655"
+for number in (GAME, RCON):
+    probe = socket.socket()
+    try:
+        probe.bind(("0.0.0.0", int(number)))
+    except OSError as e:
+        fail("the fixture is wrong: port %s is taken: %s" % (number, e))
+    finally:
+        probe.close()
+code, reply = lcdev("--port", GAME, "--rcon-port", RCON, "start", timeout=600)
+written = io.open(PROPERTIES, encoding="utf-8").read()
+print("   start: exit %d, %s" % (code, reply))
+if code != 0 or (reply.get("port"), reply.get("rconPort")) != (int(GAME), int(RCON)):
+    fail("a server given its ports by argument did not start on them")
+if "server-port=%s\n" % GAME not in written or "rcon.port=%s\n" % RCON not in written:
+    fail("start did not write the ports it was given into server.properties")
+code, reply = lcdev("--rcon-port", RCON, "cmd", "lcdev", "workshop", "rows")
+if code != 0 or reply.get("ok") is not True:
+    fail("the server on the ports it was given does not answer there")
+code, reply = lcdev("--port", "seventy", "status")
+if code != 1 or "port number" not in why(reply):
+    fail("a port that is not a number was not refused")
+code, reply = lcdev("stop")
+if code != 0 or reply.get("stopped") is not True:
+    fail("the server on the ports it was given did not stop")
 
 print("\n" + "=" * 72)
 if failures:
