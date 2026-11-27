@@ -60,6 +60,9 @@ SPHERE_75 = ("lambda$place$0 (Lnet/minecraft/server/level/WorldGenRegion;"
              "Lmcjty/lostcities/worldgen/IDimensionInfo;)Z")
 
 CC = "mcjty/lostcities/worldgen/lost/cityassets/ConditionContext"
+GP_ARGS = ("Lmcjty/lostcities/worldgen/lost/BuildingInfo;Lmcjty/lostcities/worldgen/lost/cityassets/IBuildingPart;"
+           "Lmcjty/lostcities/worldgen/lost/Transform;IIILmcjty/lostcities/worldgen/LostCityTerrainFeature$HardAirSetting;")
+BI = "Lmcjty/lostcities/worldgen/lost/BuildingInfo;"
 
 # class, a row label that stays the same across versions, then either one
 # "name descriptor" or {version: "name descriptor"} when a version moved the code,
@@ -105,9 +108,99 @@ TARGETS = [
     ("mcjty.lostcities.gui.GuiLCConfig", "updateValues", "updateValues ()V", []),
 ]
 
+# Feature 5, the variants. Each redirected call, counted where it is redirected. A
+# 7.5-line feature, so 7.4.12 (the other branch's line, and the control above) reads
+# n/a for every one of these.
+TARGETS_75 = [
+    ("mcjty.lostcities.worldgen.LostCityTerrainFeature", "generateBuilding",
+     "generateBuilding (Lmcjty/lostcities/worldgen/lost/BuildingInfo;"
+     "Lmcjty/lostcities/worldgen/ChunkHeightmap;Lnet/minecraft/world/level/chunk/ChunkAccess;)V",
+     [("generatePart", "generatePart:(" + GP_ARGS + ")I", 2)]),
+
+    ("mcjty.lostcities.worldgen.LostCityTerrainFeature", "generatePart",
+     "generatePart (" + GP_ARGS + ")I",
+     [("computePalette", "computePalette:(Lmcjty/lostcities/worldgen/lost/BuildingInfo;"
+       "Lmcjty/lostcities/worldgen/lost/cityassets/IBuildingPart;)", 1),
+      ("CompiledPalette.get(C)", "CompiledPalette.get:(C)", 1),
+      ("transformBlockState", "transformBlockState:(", 1),
+      ("ChunkDriver.add", "ChunkDriver.add:(Lnet/minecraft/world/level/block/state/BlockState;)", 1)]),
+
+    ("mcjty.lostcities.worldgen.LostCityTerrainFeature", "handleBlockEntity",
+     "handleBlockEntity (Lmcjty/lostcities/worldgen/lost/BuildingInfo;ILnet/minecraft/world/level/WorldGenLevel;"
+     "IIILnet/minecraft/world/level/block/state/BlockState;Lmcjty/lostcities/worldgen/lost/cityassets/Palette$Info;)"
+     "Lnet/minecraft/world/level/block/state/BlockState;",
+     [("CompoundTag.copy", "CompoundTag.m_6426_:()", 1)]),
+
+    # A field read and its write render alike in javap; the counts are both.
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "the constructor's own building",
+     "BuildingInfo (Lmcjty/lostcities/varia/ChunkCoord;Lmcjty/lostcities/worldgen/IDimensionInfo;)V",
+     [("buildingType read and written", "Field buildingType:Lmcjty/lostcities/api/ILostCityBuilding;", 2)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getCompiledPalette",
+     "getCompiledPalette ()Lmcjty/lostcities/worldgen/lost/cityassets/CompiledPalette;",
+     [("buildingType", "Field buildingType:Lmcjty/lostcities/api/ILostCityBuilding;", 1)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getMaxcellars",
+     "getMaxcellars (Lmcjty/lostcities/worldgen/lost/cityassets/EffectiveCitySettings;)I", []),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getMinfloors",
+     "getMinfloors (Lmcjty/lostcities/worldgen/lost/cityassets/EffectiveCitySettings;)I", []),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getMaxfloors",
+     "getMaxfloors (Lmcjty/lostcities/worldgen/lost/cityassets/EffectiveCitySettings;)I", []),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "the characteristics event",
+     {"7.5.6": "computeChunkCharacteristics (Lmcjty/lostcities/varia/ChunkCoord;"
+               "Lmcjty/lostcities/worldgen/IDimensionInfo;)Lmcjty/lostcities/worldgen/plan/Staged;",
+      "*": "getChunkCharacteristicsLocked (Lmcjty/lostcities/varia/ChunkCoord;Lmcjty/lostcities/worldgen/IDimensionInfo;)Lmcjty/lostcities/api/LostChunkCharacteristics;"},
+     [("IEventBus.post", "IEventBus.post:(Lnet/minecraftforge/eventbus/api/Event;)Z", 1)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getXmin", "getXmin ()" + BI,
+     [("xmin", "Field xmin:" + BI, 2)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getXmax", "getXmax ()" + BI,
+     [("xmax", "Field xmax:" + BI, 2)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getZmin", "getZmin ()" + BI,
+     [("zmin", "Field zmin:" + BI, 2)]),
+    ("mcjty.lostcities.worldgen.lost.BuildingInfo", "getZmax", "getZmax ()" + BI,
+     [("zmax", "Field zmax:" + BI, 2)]),
+
+    ("mcjty.lostcities.worldgen.lost.MultiChunk", "calculateBuildings",
+     "calculateBuildings (Lmcjty/lostcities/worldgen/IDimensionInfo;)Lmcjty/lostcities/worldgen/lost/MultiChunk;",
+     [("getRandomMultiBuilding", "CityStyle.getRandomMultiBuilding:(Ljava/util/Random;"
+       "Lmcjty/lostcities/varia/ChunkCoord;)Ljava/lang/String;", 1),
+      ("registry get by name", "RegistryAssetRegistry.get:(Lnet/minecraft/world/level/CommonLevelAccessor;"
+       "Ljava/lang/String;)", 2)]),
+
+    ("mcjty.lostcities.worldgen.lost.cityassets.RegistryAssetRegistry", "get by id",
+     "get (Lnet/minecraft/world/level/CommonLevelAccessor;Lnet/minecraft/resources/ResourceLocation;)"
+     "Lmcjty/lostcities/api/ILostCityAsset;", []),
+
+    ("mcjty.lostcities.worldgen.ChunkDriver", "updateAdjacent",
+     "updateAdjacent (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;"
+     "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/ChunkAccess;)"
+     "Lnet/minecraft/world/level/block/state/BlockState;", []),
+    ("mcjty.lostcities.worldgen.ChunkDriver", "setPrimer",
+     "setPrimer (Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/world/level/chunk/ChunkAccess;)V", []),
+    ("mcjty.lostcities.worldgen.ChunkDriver", "setBlock",
+     "setBlock (Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V", []),
+    ("mcjty.lostcities.worldgen.ChunkDriver", "getBlockSafe",
+     "getBlockSafe (Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;", []),
+    ("mcjty.lostcities.worldgen.ChunkDriver", "incY", "incY ()V", []),
+]
+
+
+def _v75(spec):
+    if isinstance(spec, dict):
+        return {"7.4.12": None, **spec}
+    return {"7.4.12": None, "*": spec}
+
+
+TARGETS += [(c, label, _v75(spec), calls) for c, label, spec, calls in TARGETS_75]
+
 # Reached by @Accessor rather than by injection. Exactly one member, by that name.
 FIELDS = [("mcjty.lostcities.worldgen.lost.cityassets.ConditionContext", "belowPart"),
-          ("mcjty.lostcities.gui.GuiLCConfig", "profileButton")]
+          ("mcjty.lostcities.gui.GuiLCConfig", "profileButton"),
+          ("mcjty.lostcities.worldgen.lost.BuildingInfo", "structureAvoidance", ("7.4.12",)),
+          ("mcjty.lostcities.worldgen.lost.BuildingInfo", "xmin"),
+          ("mcjty.lostcities.worldgen.lost.BuildingInfo", "xmax"),
+          ("mcjty.lostcities.worldgen.lost.BuildingInfo", "zmin"),
+          ("mcjty.lostcities.worldgen.lost.BuildingInfo", "zmax"),
+          ("mcjty.lostcities.worldgen.lost.MultiChunk", "mc"),
+          ("mcjty.lostcities.worldgen.ChunkDriver", "current")]
 
 # A member's own line in javap output: two spaces, then a declaration.
 SIG = re.compile(r"^  \S.*[;{]\s*$")
@@ -191,6 +284,12 @@ def main():
             short = cls.split(".")[-1]
             want = wanted(spec, version)
             tag = short + " " + row_label
+            if want is None:
+                # Not this version's code: the feature it carries is newer than the line.
+                record(tag, "signature", version, "n/a")
+                for label, _, _ in invokes:
+                    record(tag, label, version, "n/a")
+                continue
             text = dump(version, jar, cls)
             if not text.strip() or "Error:" in text:
                 record(tag, "signature", version, "NOCLASS")
@@ -209,7 +308,10 @@ def main():
                 record(tag, label, version,
                        "ok" if seen == expected else "n=%d" % seen)
 
-        for cls, field in FIELDS:
+        for cls, field, *absent in FIELDS:
+            if absent and version in absent[0]:
+                record(cls.split(".")[-1] + "." + field, "field", version, "n/a")
+                continue
             text = dump(version, jar, cls)
             hits = [m for m in members(text)
                     if "(" not in m[0] and re.search(r"\b%s\b" % field, m[0])]
@@ -225,12 +327,13 @@ def main():
     for tag, label in order:
         row = [rows.get((tag, label, v), "?") for v in versions]
         note = ""
+        row = ["ok" if r == "n/a" and v == control else r for r, v in zip(row, versions)]
         if row[0] != "ok":
             note = "  <<< control not ok, this file is wrong"
             failures.append("%s / %s is not ok under the control %s"
                             % (tag, label, control))
-        elif any(r != "ok" for r in row):
-            broken = [v for v, r in zip(versions, row) if r != "ok"]
+        elif any(r not in ("ok", "n/a") for r in row):
+            broken = [v for v, r in zip(versions, row) if r not in ("ok", "n/a")]
             note = "  <<< " + ", ".join(broken)
             failures.append("%s / %s does not resolve on %s"
                             % (tag, label, ", ".join(broken)))

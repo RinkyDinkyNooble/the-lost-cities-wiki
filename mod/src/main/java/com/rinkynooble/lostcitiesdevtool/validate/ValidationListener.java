@@ -61,6 +61,24 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
     }
 
     /** Set while preparing, off the server thread, and read once when applying. */
+    /**
+     * Findings that need the server running (the DevTool's tags bound), added to
+     * the last load's. Called once a server has started.
+     */
+    public static void addLate(List<Finding> late) {
+        Last have = last;
+        if (have == null || late.isEmpty()) {
+            return;
+        }
+        List<Finding> merged = new ArrayList<>(have.findings());
+        merged.addAll(late);
+        last = new Last(have.checked(), have.files(), List.copyOf(merged));
+        for (Finding f : late) {
+            LostCitiesDevTool.LOGGER.warn("Lost Cities asset check: {}  {}  {}  ({})",
+                    f.severity(), f.location(), f.message(), f.fix());
+        }
+    }
+
     private volatile boolean checked;
     private volatile int files;
 
@@ -134,8 +152,13 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
     }
 
     @Override
-    protected void apply(List<Finding> findings, ResourceManager manager,
+    protected void apply(List<Finding> own, ResourceManager manager,
                          ProfilerFiller profiler) {
+        // The variant keys were read by their own listener, which applies first.
+        List<Finding> findings = new ArrayList<>(own);
+        if (checked) {
+            findings.addAll(com.rinkynooble.lostcitiesdevtool.variants.VariantData.current().findings());
+        }
         last = new Last(checked, files, List.copyOf(findings));
         if (findings.isEmpty()) {
             if (Config.validateOnLoad()) {

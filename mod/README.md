@@ -495,7 +495,7 @@ the command says that too. It is the answer to the question.
 ```
 
 The jar lands in `build/libs/` as `lostcities_devtool-<minecraft>-<version>.jar`.
-`libs/lostcities-1.20-7.5.4.jar` is compile-only and is not bundled; check with
+`libs/lostcities-1.20-7.5.6.jar` (from `testrig/downloads`) is compile-only and is not bundled; check with
 `unzip -l`, which should list no `mcjty/` entries.
 
 **This cannot be built by CI.** Every mixin targets a Lost Cities class, so the build

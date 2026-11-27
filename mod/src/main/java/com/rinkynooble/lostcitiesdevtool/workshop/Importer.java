@@ -46,7 +46,8 @@ import java.util.TreeSet;
  * The other direction: a loaded pack, pasted into the workshop.
  *
  * <p>Starts from a world style and follows the references the way generation does:
- * city styles, then their selectors and street shapes, then the buildings those name,
+ * city styles, then their selectors and street shapes, and the world style's scattered
+ * units, then the buildings those name,
  * then the parts those stack, then the palettes those resolve through. Every asset
  * that lands somewhere gets a plot, and every plot gets the settings that would
  * export it back again.
@@ -410,11 +411,54 @@ public final class Importer {
             }
             walkCityStyle(e.getAsJsonObject().get("citystyle").getAsString());
         }
+        walkScattered(world);
         JsonObject parts = Json.object(world, "parts");
         if (parts != null) {
             walkFamily(parts, "highways", "highway");
             walkFamily(parts, "railways", "railway");
             walkFamily(parts, "monorails", "monorail");
+        }
+    }
+
+    /**
+     * The buildings and multibuildings the world style's {@code scattered} list
+     * names, each through its {@code scattered/<name>} asset.
+     *
+     * <p>A unit placed only outside cities is named by nothing a city style
+     * selects, so walking the city styles alone gave it no plot, and a touch-up of
+     * it could not go the way a city building's does. The scattered asset's own
+     * settings ({@code terrainheight}, {@code heightoffset}, {@code rotatable}) are
+     * not read here: they are the scattered asset's, which an import does not
+     * rewrite.
+     */
+    private void walkScattered(JsonObject world) {
+        JsonObject scattered = Json.object(world, "scattered");
+        if (scattered == null) {
+            return;
+        }
+        for (JsonElement e : Json.array(scattered, "list")) {
+            if (!e.isJsonObject() || !e.getAsJsonObject().has("name")) {
+                continue;
+            }
+            String name = Assets.qualify(Json.string(e.getAsJsonObject(), "name", ""));
+            JsonObject unit = assets.get("scattered", name);
+            if (unit == null) {
+                warnings.add("scattered " + name + " is referenced and not loaded");
+                continue;
+            }
+            for (String b : names(unit.get("buildings"))) {
+                String value = Assets.qualify(b);
+                if (Catalogue.row("building/1x1") != null && assets.get("buildings", value) != null) {
+                    queue("building/1x1", value);
+                }
+            }
+            if (unit.has("multibuilding")) {
+                String value = Assets.qualify(Json.string(unit, "multibuilding", ""));
+                String target = multiRow(value);
+                if (target != null && Catalogue.row(target) != null) {
+                    queue(target, value);
+                }
+            }
         }
     }
 

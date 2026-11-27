@@ -1,5 +1,6 @@
 package com.rinkynooble.lostcitiesdevtool.platform;
 
+import com.rinkynooble.lostcitiesdevtool.command.CensusCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ExportCommand;
 import com.rinkynooble.lostcitiesdevtool.command.ImportCommand;
 import com.rinkynooble.lostcitiesdevtool.command.PrefixCommand;
@@ -42,6 +43,8 @@ public class ServerEvents {
 
     @SubscribeEvent
     public static void onAddReloadListener(AddReloadListenerEvent event) {
+        // Before the asset check, whose report takes in what this one found.
+        event.addListener(new com.rinkynooble.lostcitiesdevtool.variants.VariantData());
         event.addListener(new ValidationListener());
         event.addListener(new Json5Listener());
     }
@@ -63,6 +66,7 @@ public class ServerEvents {
         ScriptCommand.register(event.getDispatcher());
         ProfileCommand.register(event.getDispatcher());
         VerifyCommand.register(event.getDispatcher());
+        CensusCommand.register(event.getDispatcher());
     }
 
     /**

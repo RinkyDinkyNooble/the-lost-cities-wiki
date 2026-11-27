@@ -234,12 +234,14 @@ public final class VerifyCommand {
                 ILostChunkInfo.MultiBuildingInfo multi = info.multiBuildingPos.isMulti()
                         ? info.getMultiBuildingInfo() : null;
                 if (multi != null && multi.offsetX() == 0 && multi.offsetZ() == 0) {
-                    Seen whole = multis.computeIfAbsent(
-                            String.valueOf(multi.buildingType()), k -> new Seen());
+                    // A turned copy is reported under the multibuilding it was turned from.
+                    String whole0 = info.multiBuilding == null ? String.valueOf(multi.buildingType())
+                            : com.rinkynooble.lostcitiesdevtool.variants.Variants.multiId(info.multiBuilding);
+                    Seen whole = multis.computeIfAbsent(whole0, k -> new Seen());
                     JsonObject o = sample.deepCopy();
                     o.addProperty("chunksX", multi.w());
                     o.addProperty("chunksZ", multi.h());
-                    box(level, o, String.valueOf(multi.buildingType()),
+                    box(level, o, whole0,
                             multi.w(), multi.h());
                     whole.offer(o, most);
                 }
@@ -392,6 +394,13 @@ public final class VerifyCommand {
         o.addProperty("floors", info.getNumFloors());
         o.addProperty("cellars", info.getNumCellars());
         o.addProperty("groundY", info.getCityGroundLevel());
+        // Which way it faces and which skin it wears, as the DevTool's keys chose.
+        com.rinkynooble.lostcitiesdevtool.variants.GenContext.Instance inst =
+                com.rinkynooble.lostcitiesdevtool.variants.GenContext.instance(info);
+        o.addProperty("rotation", inst.quarters() * 90);
+        if (inst.skin() != null) {
+            o.addProperty("skin", inst.skin());
+        }
         JsonArray parts = new JsonArray();
         for (int i = -info.getNumCellars(); i <= info.getNumFloors(); i++) {
             BuildingPart part = info.getFloor(i);

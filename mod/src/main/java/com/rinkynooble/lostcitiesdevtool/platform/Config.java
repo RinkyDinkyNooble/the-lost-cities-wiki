@@ -47,6 +47,12 @@ public class Config {
     /** Repair 3.2. Makes the 'full' street shape reachable. */
     private final ForgeConfigSpec.BooleanValue fixFullStreetShape;
 
+    /** Repair 3.3. Stops neighbour links keeping provisional chunk plans alive. */
+    private final ForgeConfigSpec.BooleanValue fixNeighbourLeak;
+
+    /** Feature 5. Rotations, skins, connections and selection modes from the DevTool's own keys. */
+    private final ForgeConfigSpec.BooleanValue variants;
+
     /** Repair 4.1. Keeps the Cities button anchored after a resize. Client only. */
     private final ForgeConfigSpec.BooleanValue anchorCitiesButton;
 
@@ -105,6 +111,14 @@ public class Config {
 
     public static boolean fixFullStreetShape() {
         return read(INSTANCE.fixFullStreetShape);
+    }
+
+    public static boolean fixNeighbourLeak() {
+        return read(INSTANCE.fixNeighbourLeak);
+    }
+
+    public static boolean variants() {
+        return read(INSTANCE.variants);
     }
 
     public static boolean anchorCitiesButton() {
@@ -254,6 +268,18 @@ public class Config {
 
         builder.pop();
 
+        builder.comment("The DevTool's own asset keys. Each is opt-in: a pack that writes none",
+                "of them generates exactly as Lost Cities has it.")
+                .push("variants");
+        variants = builder
+                .comment("Read rotations, skins, connections, group, selection, multiselection",
+                        "and skinrules from Lost Cities' asset files, and generate by them.",
+                        "",
+                        "Off, every one of those keys is ignored, as Lost Cities ignores",
+                        "them, and a pack generates as it would without the DevTool.")
+                .define("variants", true);
+        builder.pop();
+
         builder.comment(
                 "fixBelowPart and fixFullStreetShape change what generates, so both",
                 "default to false. Turn one on only if you want the change, and expect",
@@ -297,6 +323,24 @@ public class Config {
                         "streetblocks.parts.full will start using whatever it inherits for",
                         "that shape.")
                 .define("fixFullStreetShape", false);
+
+        fixNeighbourLeak = builder
+                .comment("Keep a chunk plan's neighbour only once it is final.",
+                        "",
+                        "Lost Cities caches a chunk's plan only when structure avoidance",
+                        "knows its answer, and a plan asked for at the edge of generation",
+                        "often does not. Each plan keeps its four neighbours in fields that",
+                        "are never cleared, so an uncached plan stays alive through every",
+                        "plan that ever asked for it, with its own merged palette. Measured",
+                        "on one pack: 551,996 plans for 7,573 chunks, 3.4 GB, in 140 s of",
+                        "pre-generation (upstream pull request 800, not merged in 7.5.6).",
+                        "",
+                        "With this on, a neighbour whose avoidance is still unknown is",
+                        "returned but not kept, and asked for again next time, as an",
+                        "uncached plan already is. Generation is unchanged: the same plan",
+                        "comes back. Only packs that avoid structures or villages are",
+                        "affected; with nothing to avoid, every answer is known at once.")
+                .define("fixNeighbourLeak", false);
 
         anchorCitiesButton = builder
                 .comment("Keep the Cities button anchored to the right edge on resize.",

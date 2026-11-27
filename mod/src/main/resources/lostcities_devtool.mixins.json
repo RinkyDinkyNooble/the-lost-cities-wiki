@@ -16,7 +16,13 @@
     "LostCityFeatureMixin",
     "ProfileSetupMixin",
     "LostCitySphereFeatureMixin",
-    "LostCityTerrainFeatureMixin"
+    "LostCityTerrainFeatureMixin",
+    "VariantTerrainMixin",
+    "VariantBuildingInfoMixin",
+    "BuildingInfoAccessor",
+    "ChunkDriverMixin",
+    "MultiChunkMixin",
+    "AssetRegistryMixin"
   ],
   "client": [
     "GuiLCConfigAccessor",
