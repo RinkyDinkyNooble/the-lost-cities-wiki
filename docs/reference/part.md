@@ -30,6 +30,9 @@ claims: verified
 
     The bare list is the natural guess and it is not an error. The field decodes to nothing, the characters resolve to nothing, and the building's `filler` takes the part's whole volume. Measured on a character no other palette defines: 0 blocks written bare, 256 written nested, nothing logged either way. If the character also exists in the [Style](style.md)'s palettes, both forms appear to work, which is what makes this hard to notice. [game test](../examples/claim-tests.md#ek-2){.v .v-g}
 
+!!! note "Keys the DevTool reads on a part"
+    The [DevTool](../tooling/variants.md) companion mod reads `skins`, `skinmode` and `connections` from a part file. They are not Lost Cities keys, and none is in the table above. Lost Cities skips a key it does not declare, so a file carrying them loads and generates as written without the DevTool. [game test](../examples/claim-tests.md#key-2){.v .v-g}
+
 ## The shape of `slices`
 
 `slices` holds one entry per Y layer. Each layer holds `zsize` strings, and each string is `xsize` characters long. Every character is a [palette](palette.md) lookup. A space means air in practice, because the shipped `common` palette defines it that way. [code review](../examples/claim-tests.md#ref-1){.v .v-c}

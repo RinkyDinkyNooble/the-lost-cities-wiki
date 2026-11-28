@@ -43,6 +43,9 @@ claims: verified
 !!! tip "Building your first one?"
     [Your First Custom City](../getting-started/first-city.md) walks through a complete working building and palette, and links to the finished files.
 
+!!! note "Keys the DevTool reads on a building"
+    The [DevTool](../tooling/variants.md) companion mod reads `rotations`, `skins`, `skinrules`, `connections` and `group` from a building file. They are not Lost Cities keys, and none is in the table above. Lost Cities skips a key it does not declare, so a file carrying them loads and generates as written without the DevTool. [game test](../examples/claim-tests.md#key-2){.v .v-g}
+
 ## Filler: what it is, and why it is required
 
 `filler` is one palette character. With `parts`, it is one of only two required keys. It is not part of your building's design. It is what makes the building sit correctly in the ground. The mod uses it in two places. [game test](../examples/claim-tests.md#bld-7){.v .v-g}

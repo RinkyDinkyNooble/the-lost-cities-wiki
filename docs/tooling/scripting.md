@@ -4,7 +4,7 @@ The `/lcdev` commands that need no player and no game window: bring a building i
 from a file, look at it, see what changed, generate it and read back what came out.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    These commands are in [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.3.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. The NeoForge files do not have them. Every number here was measured on Lost Cities 7.5.6. The rest of `/lcdev` is on [The DevTool Commands](lcdev.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    These commands are in [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.4.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. They were added in 3.3.0-7.5. The NeoForge files do not have them. Every number here was measured on Lost Cities 7.5.6. The rest of `/lcdev` is on [The DevTool Commands](lcdev.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 
@@ -139,6 +139,10 @@ Files go in `config/lostcitiesdevtool/views/<name>/`.
 | A dark line down a picture | A chunk edge |
 | A red line across a picture | Every sixth layer, where one level ends |
 
+Over a generated city, `look` also names each chunk the box covers that Lost Cities
+planned a building on: the building or multibuilding, its turn and its skin. In JSON
+this is `chunkPlans`, for a box of 400 chunks at most.
+
 A plan is taken from under a level's ceiling when the level has one in its own top
 layer. `cut=<0 to 5>` names the layer to look down from, and `scale=<n>` the pixels to
 a block.
@@ -197,8 +201,8 @@ note on with its place and the block standing there.
 
 | It reports | Detail |
 |---|---|
-| Each building chosen | How many chunks, the heights it came in, and up to three copies with the box each stands in |
-| Each multibuilding | Placed whole, with its size in chunks |
+| Each building chosen | How many chunks, the heights it came in, and up to three copies with the box each stands in. Each copy names its turn, and its skin where it wears one, as the [DevTool's building keys](variants.md) chose |
+| Each multibuilding | Placed whole, with its size in chunks. A turned copy is listed under the multibuilding it was turned from |
 | Buildings never chosen | For each namespace given. A building no city style names is never chosen anywhere |
 | Chunks that failed | The chunk and the reason |
 

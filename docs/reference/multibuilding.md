@@ -14,6 +14,9 @@ claims: verified
 | `dimx` / `dimz` | **yes** | 1 or more, and no larger than the `areasize` it is placed with | The grid size, in chunks |
 | `buildings` | **yes** | | A nested list of building names. See [Grid order](#grid-order), because it is not laid out the way it looks |
 
+!!! note "Keys the DevTool reads on a multi-building"
+    The [DevTool](../tooling/variants.md) companion mod reads `rotations`, `skins` and `group` from a multi-building file. They are not Lost Cities keys, and none is in the table above. Lost Cities skips a key it does not declare, so a file carrying them loads and generates as written without the DevTool. [game test](../examples/claim-tests.md#key-2){.v .v-g}
+
 ## Grid order
 
 The mod reads the grid as `buildings[x][z]`. **The outer list is the X axis and the inner list is the Z axis.** [game test](../examples/claim-tests.md#cty-1){.v .v-g}

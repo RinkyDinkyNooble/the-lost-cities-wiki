@@ -116,6 +116,9 @@ claims: verified
 
     This is how the resolution works, not a fault. If you want every rail chunk to look uniform, use a fixed `block` instead of a weighted one. [code review](../examples/claim-tests.md#ref-2){.v .v-c}
 
+!!! note "Keys the DevTool reads on a city style"
+    The [DevTool](../tooling/variants.md) companion mod reads `selection`, `multiselection` and `skinrules` from a city style file. They are not Lost Cities keys, and none is in the table above. Lost Cities skips a key it does not declare, so a file carrying them loads and generates as written without the DevTool. [game test](../examples/claim-tests.md#key-2){.v .v-g}
+
 ## Selectors and distance gating
 
 All eight selector lists take the same entry shape. Two keys are the common case. Three more exist and are almost unknown. [code review](../examples/claim-tests.md#ref-1){.v .v-c}

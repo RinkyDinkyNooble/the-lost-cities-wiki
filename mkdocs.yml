@@ -119,6 +119,7 @@ nav:
       - Testing & Debugging Commands: tooling/commands.md
       - The DevTool Commands: tooling/lcdev.md
       - From a Console or a Script: tooling/scripting.md
+      - Turning and Reskinning Buildings: tooling/variants.md
       - Licences in a Pack: tooling/licences.md
   - Troubleshooting:
       - Error Messages: troubleshooting/errors.md
