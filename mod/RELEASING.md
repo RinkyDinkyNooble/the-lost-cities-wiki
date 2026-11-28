@@ -97,6 +97,7 @@ python mod/tools/check-palette-pool.py
 python mod/tools/check-config.py
 python mod/tools/check-variant-keys.py
 python mod/tools/check-variants.py
+python mod/tools/check-turn-modded.py
 python mod/tools/check-neighbour-leak.py
 python mod/tools/check-import-scattered.py
 python mod/tools/check-neoforge-sweep.py
@@ -108,9 +109,9 @@ The last three are for the NeoForge jars and read their builds in `neoforge/`. T
 `LCRIG_CHECKS=<version>` runs the rest on a NeoForge version, except `check-mixin-targets`,
 whose counterpart is `check-neoforge-sweep`. `check-neoforge-client` opens a game window.
 
-The first 41 are the Forge jar's. Nine need no server and finish in seconds each: `check-rig`,
+The first 42 are the Forge jar's. Nine need no server and finish in seconds each: `check-rig`,
 `check-core`, `check-mixin-targets`, `check-validator`, `check-layout`, `check-tags`,
-`check-licence-text`, `check-profile-order` and `check-variant-keys`. The other 32 boot at least one
+`check-licence-text`, `check-profile-order` and `check-variant-keys`. The other 33 boot at least one
 apiece; most take about thirty seconds, `check-config` takes several minutes
 because it boots ten times, and a few boot two or three times. Run them one at a
 time: two servers cannot share the rig.
@@ -197,6 +198,8 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       thrown, and the four cross-file load checks fire on their cases and nowhere else
 - [ ] `check-variants`, rotations, skins, connections, turned multibuildings, city
       skin rules, norepeat and deck, each in both directions over one seed
+- [ ] `check-turn-modded`, a FastPaintings painting stands whole and faces the turned
+      way at every turn (needs FastPaintings and Moonlight in `testrig/downloads`)
 - [ ] `check-neighbour-leak`, `fixNeighbourLeak` keeps fewer chunk plans alive and
       plans the same
 - [ ] `check-import-scattered`, an import reaches the units only `scattered` names
