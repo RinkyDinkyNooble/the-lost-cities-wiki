@@ -45,16 +45,12 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
                            Map<String, VariantKeys.Asset> multis,
                            Map<String, VariantKeys.Asset> parts,
                            Map<String, VariantKeys.Style> styles,
-                           List<Finding> findings, List<Candidate> turned) {
-        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), List.of(), List.of());
+                           List<Finding> findings) {
+        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
         public boolean any() {
             return !buildings.isEmpty() || !multis.isEmpty() || !parts.isEmpty() || !styles.isEmpty();
         }
-    }
-
-    /** A block a turning building's palettes name, to be asked of the game once its tags are bound. */
-    public record Candidate(String file, String chr, String block) {
     }
 
     private static volatile Snapshot current = Snapshot.EMPTY;
@@ -101,7 +97,6 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         Map<String, VariantKeys.Style> raw = new HashMap<>();
         List<Finding> findings = new ArrayList<>();
         Map<String, Map<String, JsonObject>> all = new HashMap<>();
-        List<Candidate> turned = new ArrayList<>();
         try {
             for (String kind : KINDS) {
                 all.put(kind, read(manager, kind));
@@ -118,97 +113,13 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
             if (Config.validateOnLoad()) {
                 CrossChecks.Assets assets = new CrossChecks.Assets(all);
                 findings.addAll(CrossChecks.run(assets));
-                candidates(assets, all, turned);
             }
         } catch (Exception e) {
             LostCitiesDevTool.LOGGER.error("DevTool could not read variant keys: {}", e.toString());
         }
         Map<String, VariantKeys.Style> styles = resolve(raw);
         return new Snapshot(Map.copyOf(buildings), Map.copyOf(multis), Map.copyOf(parts),
-                Map.copyOf(styles), List.copyOf(findings), List.copyOf(turned));
-    }
-
-    /** Every block string the palettes of a turning building and its parts name. */
-    private static void candidates(CrossChecks.Assets assets, Map<String, Map<String, JsonObject>> all,
-                                   List<Candidate> out) {
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        for (String b : CrossChecks.turning(assets)) {
-            JsonObject building = all.get("buildings").get(b);
-            if (building == null) {
-                continue;
-            }
-            palette(all, "buildings", b, building, out, seen);
-            for (String p : CrossChecks.partsOf(building)) {
-                JsonObject part = all.get("parts").get(p);
-                if (part != null) {
-                    palette(all, "parts", p, part, out, seen);
-                }
-            }
-        }
-    }
-
-    private static void palette(Map<String, Map<String, JsonObject>> all, String kind, String id, JsonObject asset,
-                                List<Candidate> out, java.util.Set<String> seen) {
-        List<JsonObject> palettes = new ArrayList<>();
-        if (asset.has("palette") && asset.get("palette").isJsonObject()) {
-            palettes.add(asset.getAsJsonObject("palette"));
-        }
-        if (asset.has("refpalette") && asset.get("refpalette").isJsonPrimitive()) {
-            JsonObject ref = all.get("palettes").get(Variants.qualify(asset.get("refpalette").getAsString()));
-            if (ref != null) {
-                palettes.add(ref);
-            }
-        }
-        String file = CrossChecks.file(kind, id);
-        for (JsonObject pal : palettes) {
-            if (!pal.has("palette") || !pal.get("palette").isJsonArray()) {
-                continue;
-            }
-            for (var e : pal.getAsJsonArray("palette")) {
-                if (!e.isJsonObject()) {
-                    continue;
-                }
-                JsonObject entry = e.getAsJsonObject();
-                String chr = entry.has("char") ? entry.get("char").getAsString() : "?";
-                List<String> blocks = new ArrayList<>();
-                if (entry.has("block") && entry.get("block").isJsonPrimitive()) {
-                    blocks.add(entry.get("block").getAsString());
-                }
-                if (entry.has("blocks") && entry.get("blocks").isJsonArray()) {
-                    for (var be : entry.getAsJsonArray("blocks")) {
-                        if (be.isJsonObject() && be.getAsJsonObject().has("block")) {
-                            blocks.add(be.getAsJsonObject().get("block").getAsString());
-                        }
-                    }
-                }
-                for (String block : blocks) {
-                    if (seen.add(block)) {
-                        out.add(new Candidate(file, chr, block));
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * The turning buildings' blocks that name a horizontal way the game does not
-     * turn. Asked once the server has started, because the DevTool's own tags
-     * ({@code keep_facing}, {@code turn_facing}) are bound only after every reload
-     * listener has run.
-     */
-    public static List<Finding> turnSuspects() {
-        List<Finding> out = new ArrayList<>();
-        for (Candidate c : current.turned) {
-            net.minecraft.world.level.block.state.BlockState s = States.state(c.block());
-            if (s != null && States.turnsWrong(s)) {
-                out.add(Finding.warn(c.file(), 0, "char '" + c.chr() + "': " + c.block()
-                                + " names a way to face, and the game's rotate() leaves it as it is; a turned copy keeps "
-                                + "it facing as written",
-                        "Tag it lostcities_devtool:turn_facing to turn its `facing` by name, or "
-                                + "lostcities_devtool:keep_facing to say it is meant to stay"));
-            }
-        }
-        return out;
+                Map.copyOf(styles), List.copyOf(findings));
     }
 
     private static void put(Map<String, VariantKeys.Asset> map, String id, VariantKeys.Asset a) {

@@ -579,11 +579,12 @@ uninstall                                      after a stop, when done
 ## What changed, build by build
 
 A dev build is the number after `dev` in the jar's name. The release is
-`3.3.0-7.5`.
+`3.4.0-7.5`.
 
 | Build | Changed for a caller |
 |---|---|
-| 3.4.0-7.5-dev1 | `census [radius] [centre=x,z] [cells]`: each group's chunks, instances, share, turns and skins, and how often side-by-side chunks hold the same group. `cells` lists every chunk's building, turn and skin |
+| 3.4.0-7.5 | A turned multibuilding keeps its turn and skin in chunks planned while the server started, and `census` names it by its own id. A block whose own `rotate()` does nothing is turned by its `facing`, `axis`, `rotation` and side names, and the load no longer warns about it |
+| | `census [radius] [centre=x,z] [cells]`: each group's chunks, instances, share, turns and skins, and how often side-by-side chunks hold the same group. `cells` lists every chunk's building, turn and skin |
 | | `verify` samples carry `rotation` and `skin`; a turned multibuilding is listed under the one it was turned from. `look` over a generated city gives `chunkPlans` |
 | | New asset keys read at load: `rotations`, `skins`, `skinmode`, `connections`, `group`, city style `selection`, `multiselection`, `skinrules`. A bad value is a finding, and the asset generates as Lost Cities has it |
 | 3.3.0-7.5 | Against a file, `diff` holds the world to what the file asks for: the properties a text building names, and a number by its value. A leaf's `distance` and a pane's joins in a generated copy are no longer changes |

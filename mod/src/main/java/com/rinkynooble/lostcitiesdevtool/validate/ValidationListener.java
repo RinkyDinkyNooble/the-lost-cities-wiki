@@ -61,24 +61,6 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
     }
 
     /** Set while preparing, off the server thread, and read once when applying. */
-    /**
-     * Findings that need the server running (the DevTool's tags bound), added to
-     * the last load's. Called once a server has started.
-     */
-    public static void addLate(List<Finding> late) {
-        Last have = last;
-        if (have == null || late.isEmpty()) {
-            return;
-        }
-        List<Finding> merged = new ArrayList<>(have.findings());
-        merged.addAll(late);
-        last = new Last(have.checked(), have.files(), List.copyOf(merged));
-        for (Finding f : late) {
-            LostCitiesDevTool.LOGGER.warn("Lost Cities asset check: {}  {}  {}  ({})",
-                    f.severity(), f.location(), f.message(), f.fix());
-        }
-    }
-
     private volatile boolean checked;
     private volatile int files;
 

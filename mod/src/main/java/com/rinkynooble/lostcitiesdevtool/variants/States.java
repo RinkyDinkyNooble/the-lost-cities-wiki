@@ -12,6 +12,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 
 import javax.annotation.Nullable;
@@ -32,9 +33,9 @@ public final class States {
     public static final TagKey<Block> KEEP_FACING = TagKey.create(Registries.BLOCK,
             new ResourceLocation("lostcities_devtool", "keep_facing"));
     /**
-     * Blocks whose {@code rotate()} does nothing although they face a way: their
-     * {@code facing} property is turned by name. A modded block that does not
-     * implement turning goes here.
+     * Blocks whose {@code facing} property is turned by name whatever their own
+     * {@code rotate()} does: for a block that turns, but wrongly. A block whose
+     * {@code rotate()} does nothing is turned by name without the tag.
      */
     public static final TagKey<Block> TURN_FACING = TagKey.create(Registries.BLOCK,
             new ResourceLocation("lostcities_devtool", "turn_facing"));
@@ -205,7 +206,8 @@ public final class States {
     /**
      * A state after {@code quarters} clockwise quarter turns, by the game's own
      * {@code BlockState.rotate}, except blocks tagged {@code keep_facing}, and with
-     * {@code turn_facing} blocks turned by their {@code facing} name.
+     * {@code turn_facing} blocks turned by their {@code facing} name. Where the
+     * block's {@code rotate()} gives the state back unchanged, by its property names.
      */
     public static BlockState turn(BlockState s, int quarters) {
         int q = Math.floorMod(quarters, 4);
@@ -222,32 +224,60 @@ public final class States {
             }
             return s;
         }
-        return s.rotate(rotation(q));
+        BlockState t = s.rotate(rotation(q));
+        return t == s ? byName(s, q) : t;
     }
 
-    /** Whether a state names a horizontal way the game does not turn: a turn would read wrong. */
-    public static boolean turnsWrong(BlockState s) {
-        if (s.is(KEEP_FACING) || s.is(TURN_FACING)) {
-            return false;
+    private static final String[] SIDE_NAMES = {"north", "east", "south", "west"};
+
+    /**
+     * A turn by property names, for a block whose own {@code rotate()} does nothing,
+     * as many modded blocks that name a way to face do. A side in {@code facing} or
+     * {@code horizontal_facing}, an {@code axis} of x or z, a sixteen-step
+     * {@code rotation}, and the values of {@code north}, {@code east}, {@code south}
+     * and {@code west} passed round.
+     *
+     * <p>FastPaintings' painting is one: left facing as written in a building turned
+     * 270, a two-wide painting's second block stands behind its first, and Lost
+     * Cities' neighbour correction then takes the first for a painting off its wall.
+     */
+    static BlockState byName(BlockState s, int q) {
+        if (s.getValues().isEmpty()) {
+            return s;
         }
-        BlockState t = s.rotate(Rotation.CLOCKWISE_90);
-        if (t != s) {
-            return false;
-        }
+        BlockState t = s;
         for (Property<?> p : s.getProperties()) {
-            String n = p.getName();
             String v = name(s, p);
-            if ((n.equals("facing") || n.equals("horizontal_facing")) && isSide(v)) {
-                return true;
-            }
-            if (n.equals("axis") && (v.equals("x") || v.equals("z"))) {
-                return true;
-            }
-            if (n.equals("rotation") && !v.equals("0")) {
-                return true;
+            switch (p.getName()) {
+                case "facing", "horizontal_facing" -> t = set(t, p, VariantKeys.turnSideName(v, q));
+                case "axis" -> {
+                    if ((q & 1) == 1 && (v.equals("x") || v.equals("z"))) {
+                        t = set(t, p, v.equals("x") ? "z" : "x");
+                    }
+                }
+                case "rotation" -> {
+                    // A sign's, banner's or head's sixteen steps; any other kind of value is left alone.
+                    if (p instanceof IntegerProperty && p.getPossibleValues().size() == 16) {
+                        t = set(t, p, String.valueOf(Math.floorMod(Integer.parseInt(v) + 4 * q, 16)));
+                    }
+                }
+                default -> {
+                }
             }
         }
-        return false;
+        Property<?>[] sides = new Property<?>[4];
+        String[] values = new String[4];
+        for (int i = 0; i < 4; i++) {
+            sides[i] = s.getBlock().getStateDefinition().getProperty(SIDE_NAMES[i]);
+            if (sides[i] == null || sides[i].getValueClass() != sides[0].getValueClass()) {
+                return t;
+            }
+            values[i] = name(s, sides[i]);
+        }
+        for (int i = 0; i < 4; i++) {
+            t = set(t, sides[(i + q) % 4], values[i]);
+        }
+        return t;
     }
 
     private static boolean isSide(String v) {

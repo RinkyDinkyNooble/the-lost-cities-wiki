@@ -16,7 +16,7 @@ Pick the file that matches your loader and your Lost Cities.
 <tr><th align="left">Download</th><th align="left">Loader</th><th align="left">Your Lost Cities</th><th align="left">Java</th></tr>
 <tr><td><strong>3.2.0-9.x</strong></td><td>NeoForge 21.11</td><td><a href="https://www.curseforge.com/minecraft/mc-mods/the-lost-cities">The Lost Cities</a> 9.4.0 to 9.5.6</td><td>21 or newer</td></tr>
 <tr><td><strong>3.2.0-8.x</strong></td><td>NeoForge 21.0, 21.1</td><td>8.0.0 to 8.4.6</td><td>21 or newer</td></tr>
-<tr><td><strong>3.3.0-7.5</strong></td><td>Forge 47+</td><td>7.5.1 to 7.5.6</td><td>17 or newer</td></tr>
+<tr><td><strong>3.4.0-7.5</strong></td><td>Forge 47+</td><td>7.5.1 to 7.5.6</td><td>17 or newer</td></tr>
 <tr><td><strong>3.0.0</strong></td><td>Forge 47+</td><td>7.4.12</td><td>17 or newer</td></tr>
 </table>
 
@@ -30,7 +30,7 @@ The Lost Cities has no NeoForge release for Minecraft 1.21.2 to 1.21.10, so neit
 
 A mod that rewrites another mod's methods is tied to the shape of those methods, which is why there are several files. Only the 7.4.12 file has stopped being updated: it has none of the fixes since `3.0.0`, two of them for data loss.
 
-<span style="color:#e03e2d"><strong>NOTE</strong></span>: the five sections from "Bring A Building In From A File" to "Run It From A Console Or A Script" are in the `3.3.0-7.5` file only. The NeoForge files do not have them yet.
+<span style="color:#e03e2d"><strong>NOTE</strong></span>: the five sections from "Bring A Building In From A File" to "Run It From A Console Or A Script" are in the `3.4.0-7.5` file only, with turns, skins and selection (see its changelog). The NeoForge files do not have them yet.
 
 Released under [0BSD](https://opensource.org/license/0bsd).
 

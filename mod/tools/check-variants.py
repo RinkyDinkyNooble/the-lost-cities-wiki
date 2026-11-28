@@ -28,13 +28,19 @@ blocks are then checked independently of it.
   8. City skin rules: by building, by floor, and a biome rule that never matches here.
   9. `selection: norepeat`: no two side-by-side chunks hold the same group.
  10. `multiselection: deck`: no area holds one multibuilding twice.
+ 11. The overworld is a city too, so the server plans the multibuildings round its
+     spawn before it has finished starting. A strip just outside the spawn area,
+     generated afterwards from those plans, still lays mbx turned 90 and mby turned
+     180, and the census names them by their own ids with their turns.
 """
 import atexit
+import gzip
 import io
 import json
 import os
 import re
 import shutil
+import struct
 import sys
 import time
 
@@ -47,6 +53,7 @@ from rig import fail, failures  # noqa: E402
 SERVER = rig.SERVER
 JAR = rig.jar()
 CITY = "lostcities:lostcity"
+OVERWORLD = "minecraft:overworld"
 WORLD = os.path.join(SERVER, "world")
 LC_CONFIG = os.path.join(SERVER, "config", "lostcities")
 KEPT_LC = LC_CONFIG + ".kept"
@@ -258,7 +265,7 @@ def install():
     io.open(os.path.join(profiles, PACK + ".json"), "w", encoding="utf-8",
             newline="\n").write(json.dumps(PROFILE, indent=2))
     io.open(os.path.join(LC_CONFIG, "common.toml"), "w", encoding="utf-8", newline="\n").write(
-        '[profiles]\n\tdimensionsWithProfiles = ["%s=%s"]\n' % (CITY, PACK))
+        '[profiles]\n\tdimensionsWithProfiles = ["%s=%s", "%s=%s"]\n' % (CITY, PACK, OVERWORLD, PACK))
 
 
 def write_config(variants):
@@ -268,12 +275,12 @@ def write_config(variants):
 
 # ------------------------------------------------------------------ reading
 
-def count(con, block, x1, z1, x2=None, z2=None):
+def count(con, block, x1, z1, x2=None, z2=None, dim=CITY):
     """How many of `block` (a block predicate) stand in a column or box, LOW to HIGH."""
     x2 = x1 if x2 is None else x2
     z2 = z1 if z2 is None else z2
     reply = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d filtered %s"
-                        % (CITY, x1, LOW, z1, x2, HIGH, z2, DEST, LOW, DEST, block))
+                        % (dim, x1, LOW, z1, x2, HIGH, z2, DEST, LOW, DEST, block))
     m = re.search(r"([0-9]+) block", reply)
     return int(m.group(1)) if m else 0
 
@@ -306,12 +313,63 @@ def census(con):
         return json.loads(raw)
 
 
-def which(con, cx, cz):
+def which(con, cx, cz, dim=CITY):
     """The fixture building whose middle marker stands in a chunk, or None."""
     for name, block in IDS.items():
-        if count(con, block, cx * 16 + 7, cz * 16 + 7, cx * 16 + 8, cz * 16 + 8) > 0:
+        if count(con, block, cx * 16 + 7, cz * 16 + 7, cx * 16 + 8, cz * 16 + 8, dim) > 0:
             return name
     return None
+
+
+def spawn_chunk():
+    """The overworld spawn's chunk, from level.dat."""
+    raw = gzip.open(os.path.join(WORLD, "level.dat")).read()
+    out = []
+    for name in (b"SpawnX", b"SpawnZ"):
+        i = raw.find(b"\x03" + struct.pack(">H", len(name)) + name)
+        if i < 0:
+            return None
+        out.append(struct.unpack(">i", raw[i + 3 + len(name):i + 7 + len(name)])[0] >> 4)
+    return tuple(out)
+
+
+def overworld(con):
+    """Case 11: multibuildings the server planned before it started, generated after."""
+    con.command("save-all flush")
+    spawn = spawn_chunk()
+    if spawn is None:
+        return {"spawn": None}
+    sx, sz = spawn
+    # The server lays the 23 by 23 chunks round spawn before ServerStartingEvent, and Lost
+    # Cities plans further out than that for their neighbours. The strip starts one past.
+    xs, zs = range(sx + 12, sx + 20), range(sz - 8, sz + 8)
+    # First, while the plans made during start-up are still in Lost Cities' caches.
+    raw = con.command("execute in %s run lcdev json lcdev census 12 centre=%d,%d cells" % (OVERWORLD, sx + 8, sz))
+    try:
+        plan = json.loads(raw)
+    except ValueError:
+        plan = {"raw": raw[:300]}
+    con.command("execute in %s run forceload add %d %d %d %d" % (OVERWORLD, DEST, DEST, DEST + 31, DEST + 31))
+    con.command("execute in %s run forceload add %d %d %d %d"
+                % (OVERWORLD, xs[0] * 16, zs[0] * 16, xs[-1] * 16 + 15, zs[-1] * 16 + 15))
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        if count(con, "minecraft:white_concrete", xs[-1] * 16 + 8, zs[-1] * 16 + 8, dim=OVERWORLD) > 0 and \
+                count(con, "minecraft:white_concrete", xs[0] * 16 + 8, zs[0] * 16 + 8, dim=OVERWORLD) > 0:
+            break
+        time.sleep(5)
+    grid, corners, mby = {}, {}, []
+    for cx in xs:
+        for cz in zs:
+            name = which(con, cx, cz, OVERWORLD)
+            grid[(cx, cz)] = name
+            bx, bz = cx * 16, cz * 16
+            if name == "mbxa":
+                corners[(cx, cz)] = [count(con, CORNER, bx + x, bz + z, dim=OVERWORLD) for x, z in
+                                     ((0, 0), (15, 0), (15, 15), (0, 15))]
+            if name == "mbyb":
+                mby.append(count(con, IDS[name], bx + 7, bz + 7, dim=OVERWORLD))
+    return {"spawn": spawn, "plan": plan, "grid": grid, "corners": corners, "mby": mby}
 
 
 def generate(variants):
@@ -351,6 +409,7 @@ def generate(variants):
                     result["look"] = [p for p in plans if (p["x"], p["z"]) == (cx, cz)]
                 except ValueError:
                     result["look"] = raw[:200]
+            result["overworld"] = overworld(con)
             return result
     finally:
         try:
@@ -632,6 +691,38 @@ def cases(r, on):
     print("   10 areas with a multibuilding %d, holding one twice %d" % (areas, dup))
     if on and dup:
         fail("10 (on) %d areas drew one multibuilding twice under deck" % dup)
+
+    # 11. planned while the server started, generated after
+    ow = r["overworld"]
+    if ow.get("spawn") is None:
+        fail("11 (%s) no overworld spawn read from level.dat" % tag)
+        return same, dup
+    data = ow["plan"].get("data", {})
+    want = {NS + ":mbx": 90, NS + ":mby": 180} if on else {NS + ":mbx": 0, NS + ":mby": 0}
+    multi = [c for c in data.get("cells", []) if c.get("multi")]
+    misnamed = [c for c in multi if c["id"] not in want]
+    misturned = [c for c in multi if c["id"] in want and c["rotation"] != want[c["id"]]]
+    turned_groups = [g["group"] for g in data.get("groups", []) if ".r" in g["group"]]
+    print("   11 overworld spawn chunk %s: census %d multibuilding chunks, named by a turned id %d, "
+          "turned wrong %d, groups of a turned id %s"
+          % (ow["spawn"], len(multi), len(misnamed), len(misturned), turned_groups))
+    if not multi:
+        fail("11 (%s) no multibuilding in the overworld census: %s" % (tag, str(ow["plan"])[:200]))
+    if misnamed or misturned or turned_groups:
+        fail("11 (%s) the census lost a multibuilding's turn: %d named %s, %d turned wrong, e.g. %s"
+             % (tag, len(misnamed), sorted({c["id"] for c in misnamed}), len(misturned),
+                (misnamed + misturned)[:2]))
+    xa = ow["corners"]
+    at = 1 if on else 0
+    right = sum(1 for c in xa.values() if c[at] > 0)
+    print("   11 strip: %d mbx a chunks, corner where the turn puts it %d; %d mby b chunks, marker layers %s"
+          % (len(xa), right, len(ow["mby"]), sorted(set(ow["mby"]))))
+    if not xa or not ow["mby"]:
+        fail("11 (%s) the strip holds no mbx or no mby, so it tests nothing" % tag)
+    elif right != len(xa):
+        fail("11 (%s) mbx generated after start laid with the wrong turn: %d of %d" % (tag, right, len(xa)))
+    if ow["mby"] and sorted(set(ow["mby"])) != [2]:
+        fail("11 (%s) mby generated after start took another floor count: %s" % (tag, sorted(set(ow["mby"]))))
     return same, dup
 
 

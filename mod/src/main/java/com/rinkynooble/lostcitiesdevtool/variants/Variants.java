@@ -55,23 +55,23 @@ public final class Variants {
     }
 
     /**
-     * On a server start or stop: the turned copies too. Not on a {@code /reload},
-     * because Lost Cities keeps planned chunks that still point at them.
+     * Before a server loads its levels, and after it stops: the turned copies, built
+     * from the last world's multibuildings. When Lost Cities empties its own caches,
+     * so no plan outlives the copies it names. Not on a {@code /reload}, because Lost
+     * Cities keeps planned chunks that still point at them.
      */
     public static void clearTurned() {
         BY_NAME.clear();
-        TURNED.clear();
     }
 
     // ------------------------------------------------------------------ turned multibuildings
 
-    /** A turned multibuilding: what it was turned from, and by how much. */
-    public record Turned(MultiBuilding base, int quarters, String anchor) {
+    /** A turned multibuilding: the id it was turned from, by how much, and its authored (0, 0). */
+    public record Turned(ResourceLocation base, int quarters, String anchor) {
     }
 
     private static final Pattern SUFFIX = Pattern.compile("^(.*)\\.r(90|180|270)$");
     private static final Map<String, MultiBuilding> BY_NAME = new ConcurrentHashMap<>();
-    private static final Map<MultiBuilding, Turned> TURNED = new ConcurrentHashMap<>();
 
     /**
      * The multibuilding turned {@code quarters} times. Its name is the base's with
@@ -100,22 +100,41 @@ public final class Variants {
                     VariantKeys.turnGrid(q, grid, base.getDimX(), base.getDimZ()));
             re.setRegistryName(new ResourceLocation(id.getNamespace(),
                     id.getPath() + ".r" + VariantKeys.DEGREES[q]));
-            MultiBuilding t = new MultiBuilding(re);
-            TURNED.put(t, new Turned(base, q, base.getBuilding(0, 0)));
-            return t;
+            return new MultiBuilding(re);
         });
     }
 
-    /** What a placed multibuilding was turned from, or null where it was not turned. */
+    /**
+     * What a placed multibuilding was turned from, or null where it was not turned.
+     *
+     * <p>Read from its name and its own grid, never from which object it is: Lost
+     * Cities keeps plans and areas holding a turned copy across the points where the
+     * copies are made again, so two objects of one name must answer alike. The name
+     * decides because the registry hook gives every {@code .r90}, {@code .r180} and
+     * {@code .r270} name to a turned copy.
+     */
     @Nullable
     public static Turned turnedOf(@Nullable ILostCityMultiBuilding mb) {
-        return mb instanceof MultiBuilding m ? TURNED.get(m) : null;
+        if (mb == null) {
+            return null;
+        }
+        ResourceLocation id = mb.getId();
+        Matcher m = id == null ? null : SUFFIX.matcher(id.getPath());
+        if (m == null || !m.matches()) {
+            return null;
+        }
+        int q = Integer.parseInt(m.group(2)) / 90;
+        // The authored grid's size, and where its (0, 0) went.
+        int dimX = VariantKeys.turnedDimX(q, mb.getDimX(), mb.getDimZ());
+        int dimZ = VariantKeys.turnedDimX(q, mb.getDimZ(), mb.getDimX());
+        int[] at = VariantKeys.turnCell(q, 0, 0, dimX, dimZ);
+        return new Turned(new ResourceLocation(id.getNamespace(), m.group(1)), q, mb.getBuilding(at[0], at[1]));
     }
 
     /** The authored id of a multibuilding, turned or not. */
     public static String multiId(ILostCityMultiBuilding mb) {
         Turned t = turnedOf(mb);
-        return (t == null ? mb.getId() : t.base().getId()).toString();
+        return (t == null ? mb.getId() : t.base()).toString();
     }
 
     /** For the registry hook: a turned name resolved to its turned copy, or null. */
