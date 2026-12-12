@@ -170,6 +170,56 @@ public class VariantProbe {
                 && f.message().contains("'#'") && !f.message().contains("'z'")), "");
         check("9f nothing else", found.size() == 4, "" + found.size());
 
+        // 10. Scattered files: written and off is not the same as not written.
+        p.clear();
+        VariantKeys.Scattered nothing = VariantKeys.scattered(json("{\"rotatable\":true}"), p);
+        check("10a absent keys are null", nothing == VariantKeys.Scattered.NONE && nothing.rotations() == null
+                && nothing.skins() == null && nothing.connections() == null && p.isEmpty(), p.toString());
+        VariantKeys.Scattered off = VariantKeys.scattered(json("{\"rotations\":[0],\"skins\":[],\"connections\":\"lostcities\"}"), p);
+        check("10b written and off is kept", off.rotations() != null && !off.rotations().turns() && off.skins() != null
+                && off.skins().isEmpty() && off.connections() == VariantKeys.Connections.LOSTCITIES && p.isEmpty(), p.toString());
+        VariantKeys.Scattered empty = VariantKeys.scattered(json("{\"rotations\":[]}"), p);
+        check("10c an empty list is off, and no mistake", empty.rotations() != null && !empty.rotations().turns()
+                && p.isEmpty(), p.toString());
+        VariantKeys.Scattered wrong = VariantKeys.scattered(json("{\"rotations\":\"yes\",\"skins\":3,\"connections\":\"no\"}"), p);
+        check("10d a bad value is named and off", p.size() == 3 && wrong.rotations() != null && !wrong.rotations().turns()
+                && wrong.skins() != null && wrong.connections() == VariantKeys.Connections.LOSTCITIES, p.toString());
+
+        VariantKeys.Skin outer = new VariantKeys.Skin("red", 1, null, Map.of("a", "b"), java.util.Set.of(), false, false);
+        VariantKeys.Skin inner = new VariantKeys.Skin("red", 1, null, Map.of("c", "d"), java.util.Set.of(), false, false);
+        VariantKeys.Skin other = new VariantKeys.Skin("blue", 1, null, Map.of("e", "f"), java.util.Set.of(), false, false);
+        check("10e the widest list picks, narrower ones follow its name",
+                VariantKeys.wear(0.5, List.of(List.of(outer), List.of(), List.of(other, inner))).layers().equals(List.of(outer, inner))
+                && VariantKeys.wear(0.1, List.of(List.of(), List.of(other, inner))).layers().equals(List.of(other))
+                && VariantKeys.wear(0.5, List.of(List.of(), List.of())).name() == null, "");
+
+        Map<String, Map<String, JsonObject>> sc = new HashMap<>();
+        for (String k : new String[]{"buildings", "multibuildings", "parts", "scattered", "worldstyles"}) {
+            sc.put(k, new HashMap<>());
+        }
+        sc.get("worldstyles").put("t:w", json("{\"scattered\":{\"list\":[{\"name\":\"t:road\",\"nearhighway\":true},"
+                + "{\"name\":\"t:both\",\"nearhighway\":true},{\"name\":\"t:both\"},{\"name\":\"t:pair\"}]}}"));
+        sc.get("scattered").put("t:road", json("{\"rotations\":[90],\"buildings\":[\"t:r\"]}"));
+        sc.get("scattered").put("t:both", json("{\"rotations\":[90],\"group\":\"x\",\"buildings\":[\"t:b\"]}"));
+        sc.get("scattered").put("t:pair", json("{\"rotations\":[180],\"multibuilding\":\"t:m\"}"));
+        sc.get("multibuildings").put("t:m", json("{\"dimx\":2,\"dimz\":1,\"buildings\":[[\"t:m1\"],[\"t:m2\"]]}"));
+        for (String b : new String[]{"r", "b", "m1", "m2"}) {
+            sc.get("buildings").put("t:" + b, json("{\"parts\":[{\"part\":\"t:p_" + b + "\"}]}"));
+            sc.get("parts").put("t:p_" + b, json("{\"xsize\":10,\"zsize\":16}"));
+        }
+        CrossChecks.Assets units = new CrossChecks.Assets(sc);
+        check("11a a scattered file's turn reaches its buildings, not one only beside roads",
+                CrossChecks.turning(units).equals(java.util.Set.of("t:b", "t:m1", "t:m2")), CrossChecks.turning(units).toString());
+        List<Finding> said = CrossChecks.run(units);
+        for (Finding f : said) {
+            System.out.println("       " + f.severity() + " " + f.file() + ": " + f.message());
+        }
+        check("11b rotations only ever beside a highway", said.stream().filter(f -> f.message().contains("nearhighway"))
+                .allMatch(f -> f.file().contains("road")) && said.stream().anyMatch(f -> f.file().contains("scattered/road")), "");
+        check("11c a key that does nothing there", said.stream().anyMatch(f -> f.file().contains("scattered/both")
+                && f.message().contains("`group`")), "");
+        check("11d narrow parts that now move, and nothing else", said.size() == 5, "" + said.size());
+
         System.out.println(failures == 0 ? "all cases pass" : failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }

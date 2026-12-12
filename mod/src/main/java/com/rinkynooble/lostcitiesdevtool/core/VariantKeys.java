@@ -132,6 +132,24 @@ public final class VariantKeys {
         }
     }
 
+    /**
+     * What one scattered file declares. These win over the same keys on the building or
+     * multibuilding it places.
+     *
+     * <p>A key the file does not write is null. One written to switch the building's off
+     * ({@code "rotations": [0]}, {@code "skins": []}, {@code "connections": "lostcities"})
+     * is not, which {@link Asset} cannot tell apart. A value that could not be read is
+     * held as written and off, so the finding and what generates agree.
+     */
+    public record Scattered(@Nullable Rotations rotations, @Nullable List<Skin> skins,
+                       @Nullable Connections connections) {
+        public static final Scattered NONE = new Scattered(null, null, null);
+    }
+
+    /** The keys that do nothing on a scattered file, which stands outside any city. */
+    public static final List<String> NOT_ON_SCATTERED = List.of(SKINMODE, GROUP, SELECTION,
+            MULTISELECTION, SKINRULES);
+
     /** A weighted replacement a city skin rule can choose. */
     public record Target(String block, float factor) {
     }
@@ -177,15 +195,7 @@ public final class VariantKeys {
                 problems.add("`skinmode` must be \"own\" or \"instance\", not " + mode);
             }
         }
-        Connections connections = null;
-        JsonElement c = o.get(CONNECTIONS);
-        if (c != null) {
-            String s = string(c);
-            connections = s == null ? null : Connections.parse(s);
-            if (connections == null) {
-                problems.add("`connections` must be \"lostcities\", \"keep\" or \"settle\", not " + c);
-            }
-        }
+        Connections connections = connections(o.get(CONNECTIONS), problems);
         String group = null;
         JsonElement g = o.get(GROUP);
         if (g != null) {
@@ -206,6 +216,42 @@ public final class VariantKeys {
         }
         Asset a = new Asset(rotations, skins, own, connections, group, skinRules);
         return a.declaresAnything() ? a : Asset.NONE;
+    }
+
+    /** Read a scattered file. */
+    public static Scattered scattered(JsonObject o, List<String> problems) {
+        JsonElement r = o.get(ROTATIONS);
+        Rotations rotations = null;
+        if (r != null) {
+            // An empty list is off, as an empty `skins` is, and not a mistake here.
+            rotations = r.isJsonArray() && r.getAsJsonArray().isEmpty()
+                    ? Rotations.NONE : rotations(r, problems);
+        }
+        List<Skin> skins = o.has(SKINS) ? skins(o.get(SKINS), problems) : null;
+        Connections connections = null;
+        if (o.has(CONNECTIONS)) {
+            connections = connections(o.get(CONNECTIONS), problems);
+            if (connections == null) {
+                connections = Connections.LOSTCITIES;
+            }
+        }
+        if (rotations == null && skins == null && connections == null) {
+            return Scattered.NONE;
+        }
+        return new Scattered(rotations, skins, connections);
+    }
+
+    @Nullable
+    private static Connections connections(@Nullable JsonElement c, List<String> problems) {
+        if (c == null) {
+            return null;
+        }
+        String s = string(c);
+        Connections parsed = s == null ? null : Connections.parse(s);
+        if (parsed == null) {
+            problems.add("`connections` must be \"lostcities\", \"keep\" or \"settle\", not " + c);
+        }
+        return parsed;
     }
 
     /** Read a city style's keys. */
@@ -479,6 +525,36 @@ public final class VariantKeys {
             at -= weights[i];
         }
         return last;
+    }
+
+    /** What one instance wears: the name rolled, and each level's skin of that name, widest first. */
+    public record Worn(@Nullable String name, List<Skin> layers) {
+    }
+
+    /**
+     * Roll one look over several skin lists, widest level first: the first list that has
+     * any decides the name, and every narrower one adds its own skin of that name.
+     */
+    public static Worn wear(double u, List<List<Skin>> levels) {
+        String name = null;
+        List<Skin> layers = new ArrayList<>();
+        for (List<Skin> level : levels) {
+            Skin s = null;
+            if (name == null) {
+                s = pickSkin(level, u);
+            } else {
+                for (Skin k : level) {
+                    if (k.name().equals(name)) {
+                        s = k;
+                    }
+                }
+            }
+            if (s != null) {
+                name = s.name();
+                layers.add(s);
+            }
+        }
+        return new Worn(name, List.copyOf(layers));
     }
 
     /** The skin a roll lands on, or null for an empty list. */

@@ -22,18 +22,25 @@ import java.util.List;
  * What one building floor is generated with: which way it faces, the skins it
  * wears and the city rules that reach it, and how its connected blocks are placed.
  *
- * <p>Set around each floor Lost Cities lays in {@code generateBuilding}, and read
- * by the hooks inside {@code generatePart}. Absent for every part a building lays
+ * <p>Set around each floor Lost Cities lays in {@code generateBuilding}, and each
+ * part of a scattered unit, and read by the hooks inside {@code generatePart}. Absent for every part a building lays
  * with no DevTool key in play, which then generates exactly as Lost Cities has it.
  */
 public final class GenContext {
 
     public static final ThreadLocal<GenContext> CURRENT = new ThreadLocal<>();
 
-    /** What every floor of one instance shares, worked out once per chunk. */
+    /**
+     * What every floor of one instance shares, worked out once per chunk.
+     *
+     * @param layers    the skins worn above the part's own, widest level first
+     * @param partSkins whether parts may wear their own skins: not in a scattered unit
+     *                  whose file switches skins off
+     * @param declares  whether any key is in play for every part, whatever the part declares
+     */
     public record Instance(int quarters, int originX, int originZ, @Nullable String skin,
-                           @Nullable VariantKeys.Skin multiSkin, @Nullable VariantKeys.Skin buildingSkin,
-                           List<Skins.Rule> rules, String[] targets, String buildingId,
+                           List<VariantKeys.Skin> layers, boolean partSkins,
+                           List<Skins.Rule> rules, String[] targets,
                            @Nullable VariantKeys.Connections connections, boolean declares) {
     }
 
@@ -55,7 +62,9 @@ public final class GenContext {
         this.floor = floor;
         this.partSkin = partSkin;
         this.connections = connections;
-        for (VariantKeys.Skin s : new VariantKeys.Skin[]{instance.multiSkin, instance.buildingSkin, partSkin}) {
+        List<VariantKeys.Skin> worn = new ArrayList<>(instance.layers);
+        worn.add(partSkin);
+        for (VariantKeys.Skin s : worn) {
             if (s != null && !s.map().isEmpty()) {
                 Skins.Compiled c = Skins.compile(s);
                 if (!c.unknown.isEmpty()) {
@@ -90,13 +99,22 @@ public final class GenContext {
      */
     @Nullable
     public static GenContext of(BuildingInfo info, IBuildingPart part, int height) {
-        Instance inst = instance(info);
+        return of(info, instance(info), part, Math.floorDiv(height - info.getCityGroundLevel(), 6));
+    }
+
+    /**
+     * The context for one part of an instance.
+     *
+     * @param floor which floor it is, for the city rules that ask
+     */
+    @Nullable
+    static GenContext of(BuildingInfo info, Instance inst, IBuildingPart part, int floor) {
         String partId = Variants.qualify(part.getName());
         VariantKeys.Asset pa = VariantData.part(partId);
         VariantKeys.Skin partSkin = null;
         VariantKeys.Connections conn = inst.connections;
         if (pa != null) {
-            if (!pa.skins().isEmpty()) {
+            if (!pa.skins().isEmpty() && inst.partSkins) {
                 partSkin = partSkin(info, inst, pa, partId);
             }
             if (pa.connections() != null) {
@@ -107,10 +125,11 @@ public final class GenContext {
             conn = VariantKeys.Connections.LOSTCITIES;
         }
         boolean wears = partSkin != null && !partSkin.isBase();
-        if (!inst.declares && !wears && conn == VariantKeys.Connections.LOSTCITIES) {
+        if (!inst.declares && !wears && conn == VariantKeys.Connections.LOSTCITIES
+                // A unit Lost Cities turned itself: its part's base look turns whole, as its others do.
+                && (inst.quarters == 0 || partSkin == null)) {
             return null;
         }
-        int floor = Math.floorDiv(height - info.getCityGroundLevel(), 6);
         return new GenContext(info, inst, floor, partSkin, conn);
     }
 
@@ -152,29 +171,18 @@ public final class GenContext {
         }
         if (!com.rinkynooble.lostcitiesdevtool.platform.Config.variants()) {
             // Switched off: as Lost Cities has it, and what census, look and verify then report.
-            return new Instance(0, ox, oz, null, null, null, List.of(), new String[0],
-                    info.buildingType == null ? "" : info.buildingType.getId().toString(), null, false);
+            return new Instance(0, ox, oz, null, List.of(), true, List.of(), new String[0], null, false);
         }
         int quarters = Variants.quarters(info);
         String buildingId = info.buildingType == null ? "" : info.buildingType.getId().toString();
         VariantKeys.Asset ba = VariantData.building(buildingId);
         VariantKeys.Asset ma = info.multiBuilding == null ? null : VariantData.multi(Variants.multiId(info.multiBuilding));
 
-        double u = VariantKeys.unit(VariantKeys.mix(seed, Variants.SKIN, ox, oz));
-        String skin = null;
-        VariantKeys.Skin multiSkin = null;
-        VariantKeys.Skin buildingSkin = null;
-        if (ma != null && !ma.skins().isEmpty()) {
-            multiSkin = VariantKeys.pickSkin(ma.skins(), u);
-            skin = multiSkin == null ? null : multiSkin.name();
-            buildingSkin = ba == null || skin == null ? null : ba.skin(skin);
-        } else if (ba != null && !ba.skins().isEmpty()) {
-            buildingSkin = VariantKeys.pickSkin(ba.skins(), u);
-            skin = buildingSkin == null ? null : buildingSkin.name();
-        }
+        VariantKeys.Worn worn = VariantKeys.wear(VariantKeys.unit(VariantKeys.mix(seed, Variants.SKIN, ox, oz)),
+                List.of(skins(ma), skins(ba)));
 
         boolean rulesOn = (ba == null || ba.skinRules()) && (ma == null || ma.skinRules())
-                && (multiSkin == null || !multiSkin.fin()) && (buildingSkin == null || !buildingSkin.fin());
+                && worn.layers().stream().noneMatch(VariantKeys.Skin::fin);
         List<Skins.Rule> rules = List.of();
         String[] targets = new String[0];
         if (rulesOn && info.getCityStyle() != null) {
@@ -203,13 +211,21 @@ public final class GenContext {
                 targets = chosen.toArray(new String[0]);
             }
         }
-        VariantKeys.Connections conn = ba != null && ba.connections() != null ? ba.connections()
-                : ma != null ? ma.connections() : null;
-        boolean declares = quarters != 0 || (multiSkin != null && !multiSkin.isBase())
-                || (buildingSkin != null && !buildingSkin.isBase()) || !rules.isEmpty()
+        VariantKeys.Connections conn = connections(ma, ba);
+        boolean declares = quarters != 0 || worn.layers().stream().anyMatch(s -> !s.isBase()) || !rules.isEmpty()
                 || (conn != null && conn != VariantKeys.Connections.LOSTCITIES);
-        return new Instance(quarters, ox, oz, skin, multiSkin, buildingSkin, rules, targets, buildingId,
-                conn, declares);
+        return new Instance(quarters, ox, oz, worn.name(), worn.layers(), true, rules, targets, conn, declares);
+    }
+
+    static List<VariantKeys.Skin> skins(@Nullable VariantKeys.Asset a) {
+        return a == null ? List.of() : a.skins();
+    }
+
+    /** A building's `connections`, else its multibuilding's, else null. */
+    @Nullable
+    static VariantKeys.Connections connections(@Nullable VariantKeys.Asset multi, @Nullable VariantKeys.Asset building) {
+        return building != null && building.connections() != null ? building.connections()
+                : multi != null ? multi.connections() : null;
     }
 
     /**
@@ -236,8 +252,9 @@ public final class GenContext {
     public CompiledPalette palette(IBuildingPart part) {
         var world = info.provider.getWorld();
         CompiledPalette p = info.getCompiledPalette();
-        p = overlay(p, instance.multiSkin);
-        p = overlay(p, instance.buildingSkin);
+        for (VariantKeys.Skin s : instance.layers) {
+            p = overlay(p, s);
+        }
         Palette local = part.getLocalPalette(world);
         if (local != null) {
             p = new CompiledPalette(p, local);

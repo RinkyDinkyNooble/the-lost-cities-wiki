@@ -289,7 +289,7 @@ public final class LookCommand {
             counts.forEach(byBlock::addProperty);
             Reply.data("counts", byBlock);
             Reply.data("text", text.toString());
-            // What Lost Cities planned for each chunk the box covers, where it planned a building.
+            // What Lost Cities planned for each chunk the box covers, where it planned a building or a scattered unit.
             Reply.data("chunkPlans", CensusCommand.plans(level, min.getX() >> 4, min.getZ() >> 4,
                     (min.getX() + sizeX - 1) >> 4, (min.getZ() + sizeZ - 1) >> 4));
             if (images != null) {
@@ -305,7 +305,8 @@ public final class LookCommand {
                 (min.getX() + sizeX - 1) >> 4, (min.getZ() + sizeZ - 1) >> 4)) {
             JsonObject o = e.getAsJsonObject();
             Chat.kv(source, "chunk " + o.get("x").getAsInt() + ", " + o.get("z").getAsInt(),
-                    o.get("id").getAsString() + ", turned " + o.get("rotation").getAsInt()
+                    (o.has("scattered") ? "scattered " : "") + o.get("id").getAsString()
+                            + (o.has("scattered") ? " (" + o.get("building").getAsString() + ")" : "") + ", turned " + o.get("rotation").getAsInt()
                             + (o.has("skin") ? ", skin " + o.get("skin").getAsString() : ""));
         }
         Chat.kv(source, "blocks", solid + ", " + counts.size()

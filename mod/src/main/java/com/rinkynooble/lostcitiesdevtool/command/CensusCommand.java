@@ -9,6 +9,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.variants.GenContext;
+import com.rinkynooble.lostcitiesdevtool.variants.Scattering;
 import com.rinkynooble.lostcitiesdevtool.variants.Variants;
 import mcjty.lostcities.setup.Registration;
 import mcjty.lostcities.varia.ChunkCoord;
@@ -20,6 +21,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
+
+import javax.annotation.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -57,9 +60,10 @@ public final class CensusCommand {
     }
 
     /**
-     * Each chunk of a rectangle that Lost Cities planned a building on: the building
-     * (or the multibuilding it is part of), its turn and its skin. Empty outside a
-     * Lost Cities dimension. For {@code look} over a generated city.
+     * Each chunk of a rectangle that Lost Cities planned a building or a scattered unit
+     * on: the building (or the multibuilding it is part of, or the scattered file that
+     * placed it), its turn and its skin. Empty outside a Lost Cities dimension. For
+     * {@code look} over generated chunks.
      */
     public static JsonArray plans(ServerLevel level, int x0, int z0, int x1, int z1) {
         JsonArray out = new JsonArray();
@@ -81,6 +85,10 @@ public final class CensusCommand {
                     continue;
                 }
                 if (!info.hasBuilding || info.buildingType == null) {
+                    JsonObject unit = scattered(provider, info);
+                    if (unit != null) {
+                        out.add(unit);
+                    }
                     continue;
                 }
                 boolean multi = info.multiBuilding != null && info.multiBuildingPos.isMulti();
@@ -100,6 +108,35 @@ public final class CensusCommand {
             }
         }
         return out;
+    }
+
+    /** The scattered unit on a chunk as {@link #plans} gives it, or null. */
+    @Nullable
+    private static JsonObject scattered(IDimensionInfo provider, BuildingInfo info) {
+        Scattering.Unit unit;
+        try {
+            unit = Scattering.at(provider, info);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (unit == null) {
+            return null;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("x", info.coord.chunkX());
+        o.addProperty("z", info.coord.chunkZ());
+        o.addProperty("id", unit.scattered());
+        o.addProperty("scattered", true);
+        if (unit.multi() != null) {
+            o.addProperty("multibuilding", unit.multi());
+        }
+        o.addProperty("building", unit.building());
+        o.addProperty("nearhighway", unit.highway());
+        o.addProperty("rotation", unit.instance().quarters() * 90);
+        if (unit.instance().skin() != null) {
+            o.addProperty("skin", unit.instance().skin());
+        }
+        return o;
     }
 
     private static int census(CommandContext<CommandSourceStack> ctx, int radius, String words) {

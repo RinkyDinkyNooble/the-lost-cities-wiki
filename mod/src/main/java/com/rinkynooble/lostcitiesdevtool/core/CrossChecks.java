@@ -40,10 +40,11 @@ public final class CrossChecks {
         storeys(a, out);
         palettes(a, out);
         turnedParts(a, out);
+        scattered(a, out);
         return out;
     }
 
-    /** The buildings that turn: their own `rotations`, or a turning multibuilding's chunks. */
+    /** The buildings that turn: their own `rotations`, or a turning multibuilding's or scattered file's chunks. */
     public static Set<String> turning(Assets a) {
         Set<String> out = new TreeSet<>();
         List<String> ignored = new ArrayList<>();
@@ -53,20 +54,95 @@ public final class CrossChecks {
             }
         }
         for (JsonObject m : a.of("multibuildings").values()) {
-            if (!VariantKeys.rotations(m.get(VariantKeys.ROTATIONS), ignored).turns()) {
+            if (VariantKeys.rotations(m.get(VariantKeys.ROTATIONS), ignored).turns()) {
+                chunks(m, out);
+            }
+        }
+        Map<String, Boolean> listed = listed(a);
+        for (Map.Entry<String, JsonObject> s : a.of("scattered").entrySet()) {
+            if (!VariantKeys.rotations(s.getValue().get(VariantKeys.ROTATIONS), ignored).turns()
+                    || !listed.getOrDefault(s.getKey(), true)) {
                 continue;
             }
-            for (JsonElement row : Json.array(m, "buildings")) {
-                if (row.isJsonArray()) {
-                    for (JsonElement c : row.getAsJsonArray()) {
-                        if (c.isJsonPrimitive()) {
-                            out.add(qualify(c.getAsString()));
-                        }
-                    }
+            String multi = Json.string(s.getValue(), "multibuilding", null);
+            if (multi != null) {
+                JsonObject m = a.of("multibuildings").get(qualify(multi));
+                if (m != null) {
+                    chunks(m, out);
+                }
+                continue;
+            }
+            for (JsonElement b : Json.array(s.getValue(), "buildings")) {
+                if (b.isJsonPrimitive()) {
+                    out.add(qualify(b.getAsString()));
                 }
             }
         }
         return out;
+    }
+
+    /** The building on each chunk of a multibuilding. */
+    private static void chunks(JsonObject multi, Set<String> out) {
+        for (JsonElement row : Json.array(multi, "buildings")) {
+            if (row.isJsonArray()) {
+                for (JsonElement c : row.getAsJsonArray()) {
+                    if (c.isJsonPrimitive()) {
+                        out.add(qualify(c.getAsString()));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Every scattered file a world style lists, and whether any entry stands it away
+     * from a highway. {@code nearhighway} is on the entry, so one file can be both.
+     */
+    static Map<String, Boolean> listed(Assets a) {
+        Map<String, Boolean> out = new java.util.TreeMap<>();
+        for (JsonObject w : a.of("worldstyles").values()) {
+            JsonObject settings = Json.object(w, "scattered");
+            if (settings == null) {
+                continue;
+            }
+            for (JsonElement e : Json.array(settings, "list")) {
+                if (!e.isJsonObject()) {
+                    continue;
+                }
+                String name = Json.string(e.getAsJsonObject(), "name", null);
+                JsonElement near = e.getAsJsonObject().get("nearhighway");
+                boolean highway = near != null && near.isJsonPrimitive()
+                        && near.getAsJsonPrimitive().isBoolean() && near.getAsBoolean();
+                if (name != null) {
+                    out.merge(qualify(name), !highway, Boolean::logicalOr);
+                }
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ 5. scattered files
+
+    /** Keys on a scattered file that nothing will read. */
+    static void scattered(Assets a, List<Finding> out) {
+        Map<String, Boolean> listed = listed(a);
+        for (Map.Entry<String, JsonObject> s : a.of("scattered").entrySet()) {
+            for (String key : VariantKeys.NOT_ON_SCATTERED) {
+                if (s.getValue().has(key)) {
+                    out.add(Finding.warn(file("scattered", s.getKey()), 0,
+                            "`" + key + "` does nothing on a scattered file: the unit stands outside any city, "
+                                    + "and is picked by its `weight` in the world style",
+                            "Remove it. `rotations`, `skins` and `connections` are the keys read here"));
+                }
+            }
+            if (VariantKeys.rotations(s.getValue().get(VariantKeys.ROTATIONS), new ArrayList<>()).turns()
+                    && !listed.getOrDefault(s.getKey(), true)) {
+                out.add(Finding.warn(file("scattered", s.getKey()), 0,
+                        "`rotations` is ignored: every world style that lists this file has it `nearhighway`, "
+                                + "and a unit beside a highway keeps facing the road",
+                        "Remove it, or use Lost Cities' `rotatable` to let the unit stand on any side of a road"));
+            }
+        }
     }
 
     /** The parts a building lays, from `parts` and `parts2`. */

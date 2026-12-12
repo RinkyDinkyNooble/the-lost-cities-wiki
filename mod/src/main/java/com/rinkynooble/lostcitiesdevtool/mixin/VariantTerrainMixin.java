@@ -24,8 +24,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * kept or settled, by the DevTool's own keys.
  *
  * <p>Only the floors {@code generateBuilding} lays ({@code parts} and
- * {@code parts2}). Streets, fronts, stairs, bridges and scattered parts keep Lost
- * Cities' own handling: a front faces the street whichever way the building turned.
+ * {@code parts2}), and the parts of a scattered unit, whose context
+ * {@link ScatteredMixin} sets. Streets, fronts, stairs and bridges keep Lost Cities'
+ * own handling: a front faces the street whichever way the building turned.
  * A floor with no key in play gets no context, and every hook below then does
  * exactly what Lost Cities' own call would.
  */

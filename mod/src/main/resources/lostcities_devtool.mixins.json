@@ -22,6 +22,8 @@
     "BuildingInfoAccessor",
     "ChunkDriverMixin",
     "MultiChunkMixin",
+    "ScatteredMixin",
+    "ScatteredPlanAccessor",
     "AssetRegistryMixin"
   ],
   "client": [

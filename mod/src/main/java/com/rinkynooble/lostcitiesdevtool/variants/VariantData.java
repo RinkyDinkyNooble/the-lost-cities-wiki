@@ -45,11 +45,13 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
                            Map<String, VariantKeys.Asset> multis,
                            Map<String, VariantKeys.Asset> parts,
                            Map<String, VariantKeys.Style> styles,
+                           Map<String, VariantKeys.Scattered> scattered,
                            List<Finding> findings) {
-        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
         public boolean any() {
-            return !buildings.isEmpty() || !multis.isEmpty() || !parts.isEmpty() || !styles.isEmpty();
+            return !buildings.isEmpty() || !multis.isEmpty() || !parts.isEmpty() || !styles.isEmpty()
+                    || !scattered.isEmpty();
         }
     }
 
@@ -85,9 +87,14 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         return current.styles.get(id);
     }
 
-    /** Every kind read: the four that carry keys, and the three the cross-file checks need. */
+    /** What a scattered file declares, {@link VariantKeys.Scattered#NONE} where it writes none of the keys. */
+    public static VariantKeys.Scattered scattered(String id) {
+        return current.scattered.getOrDefault(id, VariantKeys.Scattered.NONE);
+    }
+
+    /** Every kind read: the five that carry keys, and the three the cross-file checks need. */
     private static final List<String> KINDS = List.of("buildings", "multibuildings", "parts", "citystyles",
-            "styles", "palettes", "worldstyles");
+            "scattered", "styles", "palettes", "worldstyles");
 
     @Override
     protected Snapshot prepare(ResourceManager manager, ProfilerFiller profiler) {
@@ -95,6 +102,7 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         Map<String, VariantKeys.Asset> multis = new HashMap<>();
         Map<String, VariantKeys.Asset> parts = new HashMap<>();
         Map<String, VariantKeys.Style> raw = new HashMap<>();
+        Map<String, VariantKeys.Scattered> scattered = new HashMap<>();
         List<Finding> findings = new ArrayList<>();
         Map<String, Map<String, JsonObject>> all = new HashMap<>();
         try {
@@ -110,6 +118,12 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
                     raw.put(id, s);
                 }
             });
+            keys(all.get("scattered"), findings, "scattered", (id, o, p) -> {
+                VariantKeys.Scattered u = VariantKeys.scattered(o, p);
+                if (u != VariantKeys.Scattered.NONE) {
+                    scattered.put(id, u);
+                }
+            });
             if (Config.validateOnLoad()) {
                 CrossChecks.Assets assets = new CrossChecks.Assets(all);
                 findings.addAll(CrossChecks.run(assets));
@@ -119,7 +133,7 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         }
         Map<String, VariantKeys.Style> styles = resolve(raw);
         return new Snapshot(Map.copyOf(buildings), Map.copyOf(multis), Map.copyOf(parts),
-                Map.copyOf(styles), List.copyOf(findings));
+                Map.copyOf(styles), Map.copyOf(scattered), List.copyOf(findings));
     }
 
     private static void put(Map<String, VariantKeys.Asset> map, String id, VariantKeys.Asset a) {
@@ -229,9 +243,10 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         set(snapshot);
         if (snapshot.any()) {
             LostCitiesDevTool.LOGGER.info("DevTool variants: {} buildings, {} multibuildings, "
-                            + "{} parts and {} city styles declare rotations, skins, connections or selection",
+                            + "{} parts, {} city styles and {} scattered units declare rotations, skins, "
+                            + "connections or selection",
                     snapshot.buildings.size(), snapshot.multis.size(), snapshot.parts.size(),
-                    snapshot.styles.size());
+                    snapshot.styles.size(), snapshot.scattered.size());
         }
     }
 }

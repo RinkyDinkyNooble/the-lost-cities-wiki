@@ -39,6 +39,8 @@ public final class Variants {
     static final long PART_SKIN = 0x50534B4EL;
     static final long RULE = 0x52554C45L;
     static final long REPEAT = 0x52455045L;
+    static final long UNIT_ROT = 0x55524F54L;
+    static final long UNIT_SKIN = 0x55534B4EL;
 
     private Variants() {
     }
@@ -186,6 +188,16 @@ public final class Variants {
         }
         return a.rotations().pick(VariantKeys.unit(VariantKeys.mix(seed, MBROT,
                 area.chunkX(), area.chunkZ(), draw)));
+    }
+
+    /** The quarter turns of one of Lost Cities' rotations. */
+    public static int quarters(Transform t) {
+        return switch (t) {
+            case ROTATE_90 -> 1;
+            case ROTATE_180 -> 2;
+            case ROTATE_270 -> 3;
+            default -> 0;
+        };
     }
 
     public static Transform transform(int quarters) {

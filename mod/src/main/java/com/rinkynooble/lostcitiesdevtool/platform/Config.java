@@ -273,7 +273,8 @@ public class Config {
                 .push("variants");
         variants = builder
                 .comment("Read rotations, skins, connections, group, selection, multiselection",
-                        "and skinrules from Lost Cities' asset files, and generate by them.",
+                        "and skinrules from Lost Cities' asset files, and generate by them,",
+                        "in cities and, for the first three, on scattered buildings.",
                         "",
                         "Off, every one of those keys is ignored, as Lost Cities ignores",
                         "them, and a pack generates as it would without the DevTool.")

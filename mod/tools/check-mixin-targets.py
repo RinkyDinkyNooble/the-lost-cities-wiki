@@ -63,6 +63,7 @@ CC = "mcjty/lostcities/worldgen/lost/cityassets/ConditionContext"
 GP_ARGS = ("Lmcjty/lostcities/worldgen/lost/BuildingInfo;Lmcjty/lostcities/worldgen/lost/cityassets/IBuildingPart;"
            "Lmcjty/lostcities/worldgen/lost/Transform;IIILmcjty/lostcities/worldgen/LostCityTerrainFeature$HardAirSetting;")
 BI = "Lmcjty/lostcities/worldgen/lost/BuildingInfo;"
+SCATTER = "Lmcjty/lostcities/worldgen/LostCityTerrainFeature;"
 
 # class, a row label that stays the same across versions, then either one
 # "name descriptor" or {version: "name descriptor"} when a version moved the code,
@@ -169,6 +170,27 @@ TARGETS_75 = [
      "get (Lnet/minecraft/world/level/CommonLevelAccessor;Lnet/minecraft/resources/ResourceLocation;)"
      "Lmcjty/lostcities/api/ILostCityAsset;", []),
 
+    ("mcjty.lostcities.worldgen.gen.Scattered", "calculatePlan",
+     "calculatePlan (" + SCATTER + "Lmcjty/lostcities/worldgen/lost/regassets/data/ScatteredSettings;II)"
+     "Lmcjty/lostcities/worldgen/gen/Scattered$ScatteredPlan;",
+     # Two, the first in the registry lookup, the second in a fault's message.
+     [("ScatteredReference.getName", "ScatteredReference.getName:()Ljava/lang/String;", 2),
+      ("MultiBuilding.getDimX", "MultiBuilding.getDimX:()I", 1),
+      ("MultiBuilding.getDimZ", "MultiBuilding.getDimZ:()I", 1),
+      ("ROTATE_NONE", "Transform.ROTATE_NONE:", 1)]),
+    ("mcjty.lostcities.worldgen.gen.Scattered", "generateScattered",
+     "generateScattered (" + SCATTER + BI + "Lmcjty/lostcities/worldgen/lost/regassets/data/ScatteredSettings;)V",
+     [("computeIfAbsent", "ConcurrentMap.computeIfAbsent:", 1),
+      ("generateScatteredBuilding", "generateScatteredBuilding:(", 1)]),
+    ("mcjty.lostcities.worldgen.gen.Scattered", "generateScatteredBuilding",
+     "generateScatteredBuilding (" + SCATTER + BI + "Lmcjty/lostcities/worldgen/lost/cityassets/Building;"
+     "Ljava/util/Random;ILmcjty/lostcities/worldgen/lost/cityassets/ScatteredBuilding$TerrainFix;"
+     "Ljava/lang/String;Lmcjty/lostcities/worldgen/lost/Transform;)V",
+     [("generatePart", "generatePart:(" + GP_ARGS + ")I", 2),
+      ("computePalette", "computePalette:(", 1),
+      ("CompiledPalette.get(C)", "CompiledPalette.get:(C)", 1),
+      ("ChunkDriver.block", "ChunkDriver.block:(", 1)]),
+
     ("mcjty.lostcities.worldgen.ChunkDriver", "updateAdjacent",
      "updateAdjacent (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;"
      "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/ChunkAccess;)"
@@ -201,6 +223,8 @@ FIELDS = [("mcjty.lostcities.worldgen.lost.cityassets.ConditionContext", "belowP
           ("mcjty.lostcities.worldgen.lost.BuildingInfo", "zmax"),
           ("mcjty.lostcities.worldgen.lost.MultiChunk", "mc"),
           ("mcjty.lostcities.worldgen.ChunkDriver", "current")]
+FIELDS += [("mcjty.lostcities.worldgen.gen.Scattered$ScatteredPlan", f, ("7.4.12",)) for f in
+           ("tlChunkX", "tlChunkZ", "connectedHighwayHeight", "transform", "scattered", "multiBuilding")]
 
 # A member's own line in javap output: two spaces, then a declaration.
 SIG = re.compile(r"^  \S.*[;{]\s*$")
