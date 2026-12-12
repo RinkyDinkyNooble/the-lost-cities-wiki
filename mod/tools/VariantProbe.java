@@ -1,5 +1,6 @@
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.rinkynooble.lostcitiesdevtool.core.AssetText;
 import com.rinkynooble.lostcitiesdevtool.core.CrossChecks;
 import com.rinkynooble.lostcitiesdevtool.core.Finding;
 import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
@@ -32,7 +33,63 @@ public class VariantProbe {
         return JsonParser.parseString(s).getAsJsonObject();
     }
 
-    public static void main(String[] args) {
+    /**
+     * KubeJS 2001.6.5's holder of a generated file's bytes, as its Lazy and GeneratedData
+     * have it: filled by a reader, and emptied by it once it has its stream.
+     */
+    static final class Emptied {
+        private byte[] value;
+        private boolean cached;
+
+        byte[] get() {
+            if (cached) {
+                return value;
+            }
+            value = "{\n}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            cached = true;
+            return value;
+        }
+
+        java.io.InputStream open() {
+            java.io.InputStream in = new java.io.ByteArrayInputStream(get());
+            value = null;
+            cached = false;
+            return in;
+        }
+    }
+
+    interface Read {
+        String text(Emptied file) throws java.io.IOException;
+    }
+
+    /** How many of many reads by two threads at once, each pair of one file, fail or come back wrong. */
+    static int lost(Read read) throws InterruptedException {
+        java.util.concurrent.atomic.AtomicInteger lost = new java.util.concurrent.atomic.AtomicInteger();
+        Emptied[] files = new Emptied[200];
+        for (int i = 0; i < files.length; i++) {
+            files[i] = new Emptied();
+        }
+        Runnable reader = () -> {
+            for (int round = 0; round < 2000; round++) {
+                try {
+                    if (!"{\n}".equals(read.text(files[round % files.length]))) {
+                        lost.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    lost.incrementAndGet();
+                }
+            }
+        };
+        Thread a = new Thread(reader);
+        Thread b = new Thread(reader);
+        a.start();
+        b.start();
+        a.join();
+        b.join();
+        return lost.get();
+    }
+
+    public static void main(String[] args) throws Exception {
         // 1. Absent keys: nothing declared, Lost Cities' behaviour.
         List<String> p = new ArrayList<>();
         VariantKeys.Asset none = VariantKeys.asset(json("{\"parts\":[]}"), p);
@@ -108,8 +165,8 @@ public class VariantProbe {
             for (int x = 0; x < 3; x++) {
                 for (int z = 0; z < 2; z++) {
                     int[] t = VariantKeys.turnCell(q, x, z, 3, 2);
-                    int tx = VariantKeys.turnedDimX(q, 3, 2);
-                    int tz = VariantKeys.turnedDimX(q, 2, 3);
+                    int tx = VariantKeys.turnedSize(q, 3, 2);
+                    int tz = VariantKeys.turnedSize(q, 2, 3);
                     bijective &= t[0] >= 0 && t[0] < tx && t[1] >= 0 && t[1] < tz && seen.add(t[0] + "," + t[1]);
                 }
             }
@@ -193,6 +250,22 @@ public class VariantProbe {
                 && VariantKeys.wear(0.1, List.of(List.of(), List.of(other, inner))).layers().equals(List.of(other))
                 && VariantKeys.wear(0.5, List.of(List.of(), List.of())).name() == null, "");
 
+        VariantKeys.Asset many = VariantKeys.asset(json("{\"rotations\":[90],\"connections\":\"keep\",\"skins\":[{\"name\":\"m\"}]}"), p);
+        VariantKeys.Asset one = VariantKeys.asset(json("{\"rotations\":[180],\"connections\":\"settle\",\"skins\":[{\"name\":\"b\"}]}"), p);
+        VariantKeys.Keys city = VariantKeys.Keys.of(VariantKeys.Scattered.NONE, many, one);
+        check("10f in a multibuilding: its turn, its skin first, the building's connections", city.rotations().pick(0.5) == 1
+                && city.skins().stream().mapToInt(List::size).sum() == 2 && city.skins().get(1).get(0).name().equals("m")
+                && city.connections() == VariantKeys.Connections.SETTLE && city.partSkins(), "");
+        check("10g a multibuilding that declares nothing does not take its chunk's turn",
+                !VariantKeys.Keys.of(VariantKeys.Scattered.NONE, VariantKeys.Asset.NONE, one).rotations().turns()
+                && VariantKeys.Keys.of(VariantKeys.Scattered.NONE, null, one).rotations().pick(0.5) == 2, "");
+        VariantKeys.Keys switched = VariantKeys.Keys.of(off, many, one);
+        check("10h a scattered file switches all three off, the parts' skins too", !switched.rotations().turns()
+                && switched.skins().isEmpty() && !switched.partSkins()
+                && switched.connections() == VariantKeys.Connections.LOSTCITIES, "");
+        check("10i what changes how a thing is laid", many.lays() && !off.lays() && !nothing.lays()
+                && !VariantKeys.asset(json("{\"group\":\"g\",\"connections\":\"lostcities\"}"), p).lays(), "");
+
         Map<String, Map<String, JsonObject>> sc = new HashMap<>();
         for (String k : new String[]{"buildings", "multibuildings", "parts", "scattered", "worldstyles"}) {
             sc.put(k, new HashMap<>());
@@ -219,6 +292,42 @@ public class VariantProbe {
         check("11c a key that does nothing there", said.stream().anyMatch(f -> f.file().contains("scattered/both")
                 && f.message().contains("`group`")), "");
         check("11d narrow parts that now move, and nothing else", said.size() == 5, "" + said.size());
+        sc.get("scattered").put("t:road", json("{\"rotatable\":true,\"rotations\":[90],\"buildings\":[\"t:r\"]}"));
+        sc.get("buildings").put("t:r", json("{\"skins\":[{\"name\":\"x\",\"palette\":\"t:gone\"},{\"name\":\"y\",\"palette\":\"there\"}]}"));
+        sc.put("palettes", Map.of("lostcities:there", json("{}")));
+        said = CrossChecks.run(units);
+        check("11e with `rotatable`, `rotations` is not called ignored", said.stream().noneMatch(f -> f.message().contains("nearhighway")), "");
+        check("11f a skin's palette no pack has, and only that one", said.stream().filter(f -> f.message().contains("names palette"))
+                .map(Finding::message).toList().toString().contains("t:gone") && said.size() == 5, said.toString());
+
+        // 12. Two listeners read every file at once, and not every pack can be read so.
+        int bare = 0;
+        for (int i = 0; i < 50 && bare == 0; i++) {
+            bare = lost(f -> new String(f.open().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        check("12a a holder emptied by its reader does lose files read plainly by two threads", bare > 0, "none lost");
+        int kept = 0;
+        for (int i = 0; i < 50; i++) {
+            kept += lost(f -> AssetText.read(f::open));
+        }
+        check("12b and loses none read through AssetText", kept == 0, kept + " lost");
+        int[] opened = {0};
+        String third = AssetText.read(() -> {
+            if (++opened[0] < 3) {
+                throw new NullPointerException();
+            }
+            return new java.io.ByteArrayInputStream("a\r\nb".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        });
+        check("12c a read that fails is tried again", third.equals("a\nb") && opened[0] == 3, third);
+        String says = "";
+        try {
+            AssetText.read(() -> {
+                throw new NullPointerException();
+            });
+        } catch (java.io.IOException e) {
+            says = e.getMessage();
+        }
+        check("12d one that never succeeds says what it met, and never only null", says.contains("NullPointerException"), says);
 
         System.out.println(failures == 0 ? "all cases pass" : failures + " failed");
         System.exit(failures == 0 ? 0 : 1);

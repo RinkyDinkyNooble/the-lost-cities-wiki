@@ -245,6 +245,9 @@ public final class LookCommand {
         List<Views.Plan> plans = images == null ? List.of()
                 : Views.plans(volume, folder, cut, style, images);
 
+        // What Lost Cities planned for each chunk the box covers, where it planned a building or a scattered unit.
+        JsonArray chunkPlans = ChunkPlans.over(level, min.getX() >> 4, min.getZ() >> 4,
+                (min.getX() + sizeX - 1) >> 4, (min.getZ() + sizeZ - 1) >> 4);
         int solid = volume.solid();
         Map<String, Integer> counts = volume.counts();
         if (Reply.capturing()) {
@@ -289,9 +292,7 @@ public final class LookCommand {
             counts.forEach(byBlock::addProperty);
             Reply.data("counts", byBlock);
             Reply.data("text", text.toString());
-            // What Lost Cities planned for each chunk the box covers, where it planned a building or a scattered unit.
-            Reply.data("chunkPlans", CensusCommand.plans(level, min.getX() >> 4, min.getZ() >> 4,
-                    (min.getX() + sizeX - 1) >> 4, (min.getZ() + sizeZ - 1) >> 4));
+            Reply.data("chunkPlans", chunkPlans);
             if (images != null) {
                 JsonObject files = new JsonObject();
                 images.forEach((side, file) -> files.addProperty(side, file.toString()));
@@ -301,8 +302,7 @@ public final class LookCommand {
 
         Chat.header(source, "Looked", name);
         Chat.kv(source, "size", sizeX + " by " + sizeY + " by " + sizeZ);
-        for (JsonElement e : CensusCommand.plans(level, min.getX() >> 4, min.getZ() >> 4,
-                (min.getX() + sizeX - 1) >> 4, (min.getZ() + sizeZ - 1) >> 4)) {
+        for (JsonElement e : chunkPlans) {
             JsonObject o = e.getAsJsonObject();
             Chat.kv(source, "chunk " + o.get("x").getAsInt() + ", " + o.get("z").getAsInt(),
                     (o.has("scattered") ? "scattered " : "") + o.get("id").getAsString()

@@ -3,7 +3,7 @@
 Every `/lcdev` command, what each argument means, and what it does to your world.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    `/lcdev` comes from [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool), described here as of **3.4.0-7.5** and **3.2.0**. `3.4.0-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands on this page are the same in all three, except `census`, which is in `3.4.0-7.5` only. `3.4.0-7.5` also has the commands on [Building From a Console or a Script](scripting.md) and reads the building keys on [Turning, Reskinning and Varying a Building](variants.md). 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    `/lcdev` comes from [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool), described here as of **3.5.0-7.5** and **3.2.0**. `3.5.0-7.5` is the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. `3.2.0-8.x` is for Lost Cities 8.0.0 to 8.4.6 on 1.21 and 1.21.1 with NeoForge, and `3.2.0-9.x` is for 9.4.0 to 9.5.6 on 1.21.11 with NeoForge. The commands on this page are the same in all three, except `census`, which is in `3.5.0-7.5` only. `3.5.0-7.5` also has the commands on [Building From a Console or a Script](scripting.md) and reads the building keys on [Turning, Reskinning and Varying a Building](variants.md). 3.0.0, the file for 7.4.12, is no longer updated. Lost Cities' own commands are on [Testing and Debugging Commands](commands.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 
@@ -45,7 +45,7 @@ writes tens of thousands of blocks, and reads and writes files beside your world
 | `/lcdev import <worldstyle> [keep] [run]` | Paste a loaded pack into the workshop |
 | `/lcdev census [radius] [centre=x,z] [cells]` | What a square of city holds: each building group's chunks, turns and skins, and how often neighbours repeat |
 
-`3.4.0-7.5` also has `at`, `json`, `script`, `schem`, `look`, `diff`, `note`, `verify`,
+`3.5.0-7.5` also has `at`, `json`, `script`, `schem`, `look`, `diff`, `note`, `verify`,
 `findings` and `profile`, which need no player. They are on
 [Building From a Console or a Script](scripting.md).
 
@@ -632,7 +632,7 @@ exists to bring down.
 
 ## Load checks
 
-`3.4.0-7.5` adds four to the load check. Each is listed by `/lcdev findings` with the
+`3.5.0-7.5` has seven that the other files do not. Each is listed by `/lcdev findings` with the
 file it is about.
 
 | Finding | Level | What goes wrong without the fix |
@@ -640,11 +640,14 @@ file it is about.
 | A multibuilding wider or deeper than a world style's `multisettings.areasize`, counting its turned size where its `rotations` turn it | error | Lost Cities throws while planning the area it is drawn in. The finding gives the `areasize` that fits |
 | A multibuilding chunk building with no part for some level of the `buildings[0][0]` building's floor and cellar counts | error | Every chunk takes the `buildings[0][0]` building's counts, so that chunk fails with "No part condition matches" |
 | A building palette giving a character that its city styles' style palettes also give | warning | In that chunk, everything else Lost Cities draws with the character (railways, subways, corridors) takes the building's block |
-| A part smaller than 16 by 16 in a building whose `rotations` turn it | warning | A turn is about the chunk's middle, so the part moves across the chunk as well as turning. Pad it to 16 by 16 with air to keep its place |
+| A part smaller than 16 by 16 in a building whose `rotations` turn it, its own or a scattered file's | warning | A turn is about the chunk's middle, so the part moves across the chunk as well as turning. Pad it to 16 by 16 with air to keep its place |
+| A skin whose `palette` no pack has | warning | The skin is laid without it |
+| `rotations` on a scattered file that every world style lists as `nearhighway`, without `rotatable` | warning | The unit keeps facing its road, so the key is never read |
+| A [city-only key](variants.md#scattered-units) on a scattered file: `group`, `selection`, `multiselection`, `skinrules` or `skinmode` | warning | Nothing reads it there |
 
 ## `fixNeighbourLeak`, a memory repair
 
-In `config/lostcities_devtool-common.toml`, section `[repairs]`. `3.4.0-7.5` only.
+In `config/lostcities_devtool-common.toml`, section `[repairs]`. `3.5.0-7.5` only.
 
 | Value | Does |
 |---|---|
@@ -672,7 +675,7 @@ simply never read, and the setting silently does nothing. `cityChance` lives in
 ## What differs by version
 
 The commands on this page are the same in every file. The ones on
-[Building From a Console or a Script](scripting.md), `census`, the keys on [Turning, Reskinning and Varying a Building](variants.md) and `fixNeighbourLeak` are in `3.4.0-7.5` only. On NeoForge, three things depend on the Lost Cities version:
+[Building From a Console or a Script](scripting.md), `census`, the keys on [Turning, Reskinning and Varying a Building](variants.md) and `fixNeighbourLeak` are in `3.5.0-7.5` only. On NeoForge, three things depend on the Lost Cities version:
 
 | What | Applies on | On older versions |
 |---|---|---|

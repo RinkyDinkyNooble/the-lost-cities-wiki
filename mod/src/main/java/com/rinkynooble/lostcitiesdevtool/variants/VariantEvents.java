@@ -3,6 +3,7 @@ package com.rinkynooble.lostcitiesdevtool.variants;
 import com.rinkynooble.lostcitiesdevtool.platform.LostCitiesDevTool;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.event.level.ChunkEvent;
@@ -44,6 +45,15 @@ public final class VariantEvents {
         if (event.getChunk() instanceof LevelChunk chunk && !chunk.getLevel().isClientSide()) {
             Settle.loaded(chunk.getLevel(), chunk.getPos());
         }
+    }
+
+    /**
+     * A reload binds its block tags after its listeners have run, so a chunk laid between
+     * the two can have compiled a map against the old ones.
+     */
+    @SubscribeEvent
+    public static void onTagsUpdated(TagsUpdatedEvent event) {
+        Variants.clearCaches();
     }
 
     /**

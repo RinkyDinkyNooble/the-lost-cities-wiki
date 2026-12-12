@@ -9,7 +9,6 @@ import com.mojang.brigadier.context.CommandContext;
 import com.rinkynooble.lostcitiesdevtool.chat.Chat;
 import com.rinkynooble.lostcitiesdevtool.core.Reply;
 import com.rinkynooble.lostcitiesdevtool.variants.GenContext;
-import com.rinkynooble.lostcitiesdevtool.variants.Scattering;
 import com.rinkynooble.lostcitiesdevtool.variants.Variants;
 import mcjty.lostcities.setup.Registration;
 import mcjty.lostcities.varia.ChunkCoord;
@@ -21,8 +20,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
-
-import javax.annotation.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -57,86 +54,6 @@ public final class CensusCommand {
                                 .then(Commands.argument("words", StringArgumentType.greedyString())
                                         .executes(ctx -> census(ctx, IntegerArgumentType.getInteger(ctx, "radius"),
                                                 StringArgumentType.getString(ctx, "words")))))));
-    }
-
-    /**
-     * Each chunk of a rectangle that Lost Cities planned a building or a scattered unit
-     * on: the building (or the multibuilding it is part of, or the scattered file that
-     * placed it), its turn and its skin. Empty outside a Lost Cities dimension. For
-     * {@code look} over generated chunks.
-     */
-    public static JsonArray plans(ServerLevel level, int x0, int z0, int x1, int z1) {
-        JsonArray out = new JsonArray();
-        IDimensionInfo provider;
-        try {
-            provider = Registration.LOSTCITY_FEATURE.get().getDimensionInfo(level);
-        } catch (RuntimeException e) {
-            return out;
-        }
-        if (provider == null || (long) (x1 - x0 + 1) * (z1 - z0 + 1) > 400) {
-            return out;
-        }
-        for (int x = x0; x <= x1; x++) {
-            for (int z = z0; z <= z1; z++) {
-                BuildingInfo info;
-                try {
-                    info = BuildingInfo.getBuildingInfo(new ChunkCoord(provider.getType(), x, z), provider);
-                } catch (RuntimeException e) {
-                    continue;
-                }
-                if (!info.hasBuilding || info.buildingType == null) {
-                    JsonObject unit = scattered(provider, info);
-                    if (unit != null) {
-                        out.add(unit);
-                    }
-                    continue;
-                }
-                boolean multi = info.multiBuilding != null && info.multiBuildingPos.isMulti();
-                GenContext.Instance inst = GenContext.instance(info);
-                JsonObject o = new JsonObject();
-                o.addProperty("x", x);
-                o.addProperty("z", z);
-                o.addProperty("id", multi ? Variants.multiId(info.multiBuilding) : info.buildingType.getId().toString());
-                if (multi) {
-                    o.addProperty("building", info.buildingType.getId().toString());
-                }
-                o.addProperty("rotation", inst.quarters() * 90);
-                if (inst.skin() != null) {
-                    o.addProperty("skin", inst.skin());
-                }
-                out.add(o);
-            }
-        }
-        return out;
-    }
-
-    /** The scattered unit on a chunk as {@link #plans} gives it, or null. */
-    @Nullable
-    private static JsonObject scattered(IDimensionInfo provider, BuildingInfo info) {
-        Scattering.Unit unit;
-        try {
-            unit = Scattering.at(provider, info);
-        } catch (RuntimeException e) {
-            return null;
-        }
-        if (unit == null) {
-            return null;
-        }
-        JsonObject o = new JsonObject();
-        o.addProperty("x", info.coord.chunkX());
-        o.addProperty("z", info.coord.chunkZ());
-        o.addProperty("id", unit.scattered());
-        o.addProperty("scattered", true);
-        if (unit.multi() != null) {
-            o.addProperty("multibuilding", unit.multi());
-        }
-        o.addProperty("building", unit.building());
-        o.addProperty("nearhighway", unit.highway());
-        o.addProperty("rotation", unit.instance().quarters() * 90);
-        if (unit.instance().skin() != null) {
-            o.addProperty("skin", unit.instance().skin());
-        }
-        return o;
     }
 
     private static int census(CommandContext<CommandSourceStack> ctx, int radius, String words) {
@@ -207,9 +124,9 @@ public final class CensusCommand {
                 if (!info.hasBuilding || info.buildingType == null) {
                     continue;
                 }
-                boolean multi = info.multiBuilding != null && info.multiBuildingPos.isMulti();
-                String id = multi ? Variants.multiId(info.multiBuilding) : info.buildingType.getId().toString();
-                String group = multi ? Variants.multiGroup(id) : Variants.buildingGroup(id);
+                boolean multi = ChunkPlans.partOfMulti(info);
+                String id = Variants.placedId(multi ? info.multiBuilding : null, info.buildingType);
+                String group = Variants.placedGroup(multi ? info.multiBuilding : null, info.buildingType);
                 GenContext.Instance inst = GenContext.instance(info);
                 String style = info.getCityStyle() == null ? "?" : info.getCityStyle().getId().toString();
                 grid[i][j] = new Cell(cx, cz, id, group, multi, inst.originX(), inst.originZ(),

@@ -4,7 +4,7 @@ The `/lcdev` commands that need no player and no game window: bring a building i
 from a file, look at it, see what changed, generate it and read back what came out.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    These commands are in [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.4.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. They were added in 3.3.0-7.5. The NeoForge files do not have them. Every number here was measured on Lost Cities 7.5.6. The rest of `/lcdev` is on [The DevTool Commands](lcdev.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    These commands are in [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.5.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. They were added in 3.3.0-7.5. The NeoForge files do not have them. Every number here was measured on Lost Cities 7.5.6. The rest of `/lcdev` is on [The DevTool Commands](lcdev.md). Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 
@@ -139,9 +139,11 @@ Files go in `config/lostcitiesdevtool/views/<name>/`.
 | A dark line down a picture | A chunk edge |
 | A red line across a picture | Every sixth layer, where one level ends |
 
-Over a generated city, `look` also names each chunk the box covers that Lost Cities
-planned a building on: the building or multibuilding, its turn and its skin. In JSON
-this is `chunkPlans`, for a box of 400 chunks at most.
+Over generated chunks, `look` also names each one the box covers that Lost Cities
+planned a building on: the building or multibuilding, its turn and its skin. Outside a
+city it names the [scattered unit](variants.md#scattered-units) the same way, by its
+scattered file and the building that stands there. In JSON this is `chunkPlans`, for a
+box of 400 chunks at most, and a scattered unit has `"scattered": true`.
 
 A plan is taken from under a level's ceiling when the level has one in its own top
 layer. `cut=<0 to 5>` names the layer to look down from, and `scale=<n>` the pixels to

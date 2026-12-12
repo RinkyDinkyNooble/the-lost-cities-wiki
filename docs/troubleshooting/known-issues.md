@@ -80,11 +80,11 @@ These keys load without complaint, survive inheritance, and never affect generat
 | `streetblocks.width` | City Style | Reaches the city style and the public API. No generator reads it. |
 | `streetblocks.streetbase` | City Style | Reaches the city style and the public API. No generator reads it. |
 | `streetblocks.streetvariant` | City Style | Reaches the city style and the public API. No generator reads it. |
-| `rotatable` | Scattered Building | Does not even reach the asset. Parsed into the codec record and never copied into the object the generator uses, and no API method exposes it. |
+| `rotatable` | Scattered Building | **7.4.12 only.** From 7.5.1 it [turns a structure to face its highway](../reference/scattered.md#what-rotatable-does). In 7.4.12 it does not even reach the asset. Parsed into the codec record and never copied into the object the generator uses, and no API method exposes it. |
 
 All four look load-bearing because the mod's own content sets them. `citystyle_config` exists solely to set `width`, and `citystyle_common` and `citystyle_border` both set `streetbase` and `streetvariant`. [code review](../examples/claim-tests.md#ref-2){.v .v-c}
 
-**Fix:** for street appearance, edit the palette characters the street part uses, or override `streetblocks.parts` with your own part. For scattered structures, author them in the orientation you want. See [City Style](../reference/citystyle.md) and [Scattered Building](../reference/scattered.md). <!-- noclaim -->
+**Fix:** for street appearance, edit the palette characters the street part uses, or override `streetblocks.parts` with your own part. For scattered structures on 7.4.12, author them in the orientation you want. See [City Style](../reference/citystyle.md) and [Scattered Building](../reference/scattered.md). <!-- noclaim -->
 
 !!! note "How to reproduce"
     Check every accessor on every asset class for a caller outside its own class. Anything with no consumer is a candidate, and each candidate then has to be read by hand. That sweep also confirms the rest of the asset surface is live, so this table is the complete set for 7.4.12 rather than a sample.

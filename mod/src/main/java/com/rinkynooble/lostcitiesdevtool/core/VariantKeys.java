@@ -40,7 +40,7 @@ public final class VariantKeys {
     public static final String MULTISELECTION = "multiselection";
     public static final String SKINRULES = "skinrules";
 
-    /** Every key this class reads, so the importer and exporter can carry them. */
+    /** Every key this class reads, which is what makes a file worth reading here. */
     public static final Set<String> ALL = Set.of(ROTATIONS, SKINS, SKINMODE, CONNECTIONS,
             GROUP, SELECTION, MULTISELECTION, SKINRULES);
 
@@ -121,6 +121,11 @@ public final class VariantKeys {
                     || group != null || !skinRules;
         }
 
+        /** Whether a key that changes how it is laid is on. */
+        public boolean lays() {
+            return VariantKeys.lays(rotations, skins, connections);
+        }
+
         @Nullable
         public Skin skin(String name) {
             for (Skin s : skins) {
@@ -144,6 +149,50 @@ public final class VariantKeys {
     public record Scattered(@Nullable Rotations rotations, @Nullable List<Skin> skins,
                        @Nullable Connections connections) {
         public static final Scattered NONE = new Scattered(null, null, null);
+
+        /** Whether a key that changes how its unit is laid is on. */
+        public boolean lays() {
+            return VariantKeys.lays(rotations, skins, connections);
+        }
+    }
+
+    private static boolean lays(@Nullable Rotations rotations, @Nullable List<Skin> skins,
+                                @Nullable Connections connections) {
+        return (rotations != null && rotations.turns()) || (skins != null && !skins.isEmpty())
+                || (connections != null && connections != Connections.LOSTCITIES);
+    }
+
+    /**
+     * The keys one placed building answers to, each from the file whose word counts.
+     *
+     * <p>A scattered file's own keys come first. Below it, `rotations` is the
+     * multibuilding's for a chunk of one and the building's otherwise, `skins` is every
+     * level's list, widest first, and `connections` is the building's, then the
+     * multibuilding's. A part's own `connections` comes before all of them and is the
+     * caller's to ask.
+     *
+     * @param skins     every level's skin list, widest first, some of them empty
+     * @param partSkins whether parts may wear their own: not where a scattered file
+     *                  switches skins off
+     */
+    public record Keys(Rotations rotations, List<List<Skin>> skins, boolean partSkins,
+                       @Nullable Connections connections) {
+        /**
+         * @param file  the scattered file, {@link Scattered#NONE} in a city
+         * @param multi the multibuilding, {@link Asset#NONE} where it declares nothing,
+         *              null only where the building stands alone
+         */
+        public static Keys of(Scattered file, @Nullable Asset multi, Asset building) {
+            Asset above = multi == null ? Asset.NONE : multi;
+            boolean skinned = file.skins == null || !file.skins.isEmpty();
+            return new Keys(
+                    file.rotations != null ? file.rotations : multi != null ? multi.rotations : building.rotations,
+                    !skinned ? List.of()
+                            : List.of(file.skins == null ? List.of() : file.skins, above.skins, building.skins),
+                    skinned,
+                    file.connections != null ? file.connections
+                            : building.connections != null ? building.connections : above.connections);
+        }
     }
 
     /** The keys that do nothing on a scattered file, which stands outside any city. */
@@ -494,6 +543,11 @@ public final class VariantKeys {
         return (h >>> 11) * 0x1.0p-53;
     }
 
+    /** A roll in [0, 1) that depends on these numbers and nothing else. */
+    public static double roll(long seed, long... parts) {
+        return unit(mix(seed, parts));
+    }
+
     /** A stable number for a name, for mixing into a roll. */
     public static long name(String s) {
         long h = 1125899906842597L;
@@ -594,9 +648,9 @@ public final class VariantKeys {
         return new int[]{x, z};
     }
 
-    /** A grid's x size after {@code quarters} quarter turns. */
-    public static int turnedDimX(int quarters, int dimX, int dimZ) {
-        return Math.floorMod(quarters, 2) == 0 ? dimX : dimZ;
+    /** A grid's size along one axis after {@code quarters} quarter turns, from its sizes along that axis and the other. */
+    public static int turnedSize(int quarters, int along, int across) {
+        return Math.floorMod(quarters, 2) == 0 ? along : across;
     }
 
     /**
@@ -605,8 +659,8 @@ public final class VariantKeys {
      * @return the turned grid, indexed the same way
      */
     public static List<List<String>> turnGrid(int quarters, List<List<String>> grid, int dimX, int dimZ) {
-        int nx = turnedDimX(quarters, dimX, dimZ);
-        int nz = turnedDimX(quarters, dimZ, dimX);
+        int nx = turnedSize(quarters, dimX, dimZ);
+        int nz = turnedSize(quarters, dimZ, dimX);
         String[][] out = new String[nx][nz];
         for (int x = 0; x < dimX; x++) {
             for (int z = 0; z < dimZ; z++) {
@@ -735,7 +789,7 @@ public final class VariantKeys {
         return null;
     }
 
-    private static boolean bool(@Nullable JsonElement e) {
+    static boolean bool(@Nullable JsonElement e) {
         return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean() && e.getAsBoolean();
     }
 
@@ -761,9 +815,5 @@ public final class VariantKeys {
             }
         }
         return out;
-    }
-
-    private static String trim(float f) {
-        return f == Math.rint(f) ? Integer.toString((int) f) : Float.toString(f);
     }
 }

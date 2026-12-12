@@ -2,6 +2,7 @@ package com.rinkynooble.lostcitiesdevtool.variants;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.rinkynooble.lostcitiesdevtool.core.AssetText;
 import com.rinkynooble.lostcitiesdevtool.core.CrossChecks;
 import com.rinkynooble.lostcitiesdevtool.core.Finding;
 import com.rinkynooble.lostcitiesdevtool.core.Json5Text;
@@ -16,14 +17,14 @@ import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 
 import javax.annotation.Nullable;
-import java.io.BufferedReader;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.function.BiFunction;
 
 /**
  * Reads the DevTool's own keys (rotations, skins, connections, groups, selection
@@ -40,14 +41,24 @@ import java.util.stream.Collectors;
  */
 public final class VariantData extends SimplePreparableReloadListener<VariantData.Snapshot> {
 
-    /** What one load found. Empty maps where nothing declares a key. */
+    /**
+     * What one load found. Empty maps where nothing declares a key.
+     *
+     * @param laying the buildings that declare, themselves or in a part of theirs, a key
+     *               that changes how they are laid
+     * @param named  the multibuilding files whose own name reads like a turned copy's
+     *               ({@code x.r90}), with no {@code x} it could be a copy of
+     */
     public record Snapshot(Map<String, VariantKeys.Asset> buildings,
                            Map<String, VariantKeys.Asset> multis,
                            Map<String, VariantKeys.Asset> parts,
                            Map<String, VariantKeys.Style> styles,
                            Map<String, VariantKeys.Scattered> scattered,
+                           Set<String> laying,
+                           Set<String> named,
                            List<Finding> findings) {
-        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+        static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(),
+                Set.of(), List.of());
 
         public boolean any() {
             return !buildings.isEmpty() || !multis.isEmpty() || !parts.isEmpty() || !styles.isEmpty()
@@ -61,25 +72,18 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         return current;
     }
 
-    /** For a check: replace what was loaded. */
-    public static void set(Snapshot s) {
-        current = s;
-        Variants.clearCaches();
-    }
+    // What each kind of file declares, its NONE where it writes none of the keys.
 
-    @Nullable
     public static VariantKeys.Asset building(String id) {
-        return current.buildings.get(id);
+        return current.buildings.getOrDefault(id, VariantKeys.Asset.NONE);
     }
 
-    @Nullable
     public static VariantKeys.Asset multi(String id) {
-        return current.multis.get(id);
+        return current.multis.getOrDefault(id, VariantKeys.Asset.NONE);
     }
 
-    @Nullable
     public static VariantKeys.Asset part(String id) {
-        return current.parts.get(id);
+        return current.parts.getOrDefault(id, VariantKeys.Asset.NONE);
     }
 
     @Nullable
@@ -87,9 +91,18 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         return current.styles.get(id);
     }
 
-    /** What a scattered file declares, {@link VariantKeys.Scattered#NONE} where it writes none of the keys. */
     public static VariantKeys.Scattered scattered(String id) {
         return current.scattered.getOrDefault(id, VariantKeys.Scattered.NONE);
+    }
+
+    /** Whether a building, or a part of it, declares a key that changes how it is laid. */
+    public static boolean lays(String building) {
+        return current.laying.contains(building);
+    }
+
+    /** Whether a multibuilding called {@code x.r90} is a file of that name and no turned copy. */
+    static boolean named(String multi) {
+        return current.named.contains(multi);
     }
 
     /** Every kind read: the five that carry keys, and the three the cross-file checks need. */
@@ -98,32 +111,39 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
 
     @Override
     protected Snapshot prepare(ResourceManager manager, ProfilerFiller profiler) {
-        Map<String, VariantKeys.Asset> buildings = new HashMap<>();
-        Map<String, VariantKeys.Asset> multis = new HashMap<>();
-        Map<String, VariantKeys.Asset> parts = new HashMap<>();
-        Map<String, VariantKeys.Style> raw = new HashMap<>();
-        Map<String, VariantKeys.Scattered> scattered = new HashMap<>();
+        Map<String, VariantKeys.Asset> buildings = Map.of();
+        Map<String, VariantKeys.Asset> multis = Map.of();
+        Map<String, VariantKeys.Asset> parts = Map.of();
+        Map<String, VariantKeys.Style> styles = Map.of();
+        Map<String, VariantKeys.Scattered> scattered = Map.of();
+        Set<String> laying = new HashSet<>();
+        Set<String> named = new HashSet<>();
         List<Finding> findings = new ArrayList<>();
         Map<String, Map<String, JsonObject>> all = new HashMap<>();
         try {
             for (String kind : KINDS) {
-                all.put(kind, read(manager, kind));
+                all.put(kind, read(manager, kind, findings));
             }
-            keys(all.get("buildings"), findings, "buildings", (id, o, p) -> put(buildings, id, VariantKeys.asset(o, p)));
-            keys(all.get("multibuildings"), findings, "multibuildings", (id, o, p) -> put(multis, id, VariantKeys.asset(o, p)));
-            keys(all.get("parts"), findings, "parts", (id, o, p) -> put(parts, id, VariantKeys.asset(o, p)));
-            keys(all.get("citystyles"), findings, "citystyles", (id, o, p) -> {
-                VariantKeys.Style s = VariantKeys.style(o, p);
-                if (s != VariantKeys.Style.NONE) {
-                    raw.put(id, s);
+            buildings = keys(all, "buildings", findings, VariantKeys::asset, VariantKeys.Asset.NONE);
+            multis = keys(all, "multibuildings", findings, VariantKeys::asset, VariantKeys.Asset.NONE);
+            parts = keys(all, "parts", findings, VariantKeys::asset, VariantKeys.Asset.NONE);
+            styles = resolve(keys(all, "citystyles", findings, VariantKeys::style, VariantKeys.Style.NONE));
+            scattered = keys(all, "scattered", findings, VariantKeys::scattered, VariantKeys.Scattered.NONE);
+            for (Map.Entry<String, JsonObject> b : all.get("buildings").entrySet()) {
+                boolean lays = buildings.getOrDefault(b.getKey(), VariantKeys.Asset.NONE).lays();
+                for (String p : CrossChecks.partsOf(b.getValue())) {
+                    lays |= parts.getOrDefault(p, VariantKeys.Asset.NONE).lays();
                 }
-            });
-            keys(all.get("scattered"), findings, "scattered", (id, o, p) -> {
-                VariantKeys.Scattered u = VariantKeys.scattered(o, p);
-                if (u != VariantKeys.Scattered.NONE) {
-                    scattered.put(id, u);
+                if (lays) {
+                    laying.add(b.getKey());
                 }
-            });
+            }
+            for (String id : all.get("multibuildings").keySet()) {
+                String base = Variants.copyOf(id);
+                if (base != null && !all.get("multibuildings").containsKey(base)) {
+                    named.add(id);
+                }
+            }
             if (Config.validateOnLoad()) {
                 CrossChecks.Assets assets = new CrossChecks.Assets(all);
                 findings.addAll(CrossChecks.run(assets));
@@ -131,15 +151,9 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         } catch (Exception e) {
             LostCitiesDevTool.LOGGER.error("DevTool could not read variant keys: {}", e.toString());
         }
-        Map<String, VariantKeys.Style> styles = resolve(raw);
         return new Snapshot(Map.copyOf(buildings), Map.copyOf(multis), Map.copyOf(parts),
-                Map.copyOf(styles), Map.copyOf(scattered), List.copyOf(findings));
-    }
-
-    private static void put(Map<String, VariantKeys.Asset> map, String id, VariantKeys.Asset a) {
-        if (a != VariantKeys.Asset.NONE) {
-            map.put(id, a);
-        }
+                Map.copyOf(styles), Map.copyOf(scattered), Set.copyOf(laying),
+                Set.copyOf(named), List.copyOf(findings));
     }
 
     /**
@@ -178,27 +192,31 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
         return out;
     }
 
-    private interface Reader {
-        void read(String id, JsonObject json, List<String> problems);
-    }
-
-    private static void keys(Map<String, JsonObject> files, List<Finding> findings, String kind, Reader reader) {
-        for (Map.Entry<String, JsonObject> e : files.entrySet()) {
+    /** What every file of one kind declares, leaving out the ones that declare nothing. */
+    private static <T> Map<String, T> keys(Map<String, Map<String, JsonObject>> all, String kind,
+                                           List<Finding> findings, BiFunction<JsonObject, List<String>, T> reader,
+                                           T none) {
+        Map<String, T> out = new HashMap<>();
+        for (Map.Entry<String, JsonObject> e : all.get(kind).entrySet()) {
             if (!mayDeclare(e.getValue())) {
                 continue;
             }
             List<String> problems = new ArrayList<>();
-            reader.read(e.getKey(), e.getValue(), problems);
+            T declared = reader.apply(e.getValue(), problems);
+            if (declared != none) {
+                out.put(e.getKey(), declared);
+            }
             String name = CrossChecks.file(kind, e.getKey());
             for (String p : problems) {
                 findings.add(Finding.warn(name, 0, p, "This key is the DevTool's own; "
                         + "the asset generates as Lost Cities has it until it is fixed"));
             }
         }
+        return out;
     }
 
     /** Every asset of a kind, by id, parsed in the relaxed form. A file that is not JSON is the asset check's to report. */
-    private static Map<String, JsonObject> read(ResourceManager manager, String kind) {
+    private static Map<String, JsonObject> read(ResourceManager manager, String kind, List<Finding> findings) {
         String folder = "lostcities/" + kind;
         Map<ResourceLocation, Resource> json = manager.listResources(folder,
                 loc -> loc.getPath().endsWith(Json5Text.EXT_JSON));
@@ -213,9 +231,12 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
                 path = path.substring(0, dot);
             }
             String text;
-            try (BufferedReader r = entry.getValue().openAsReader()) {
-                text = r.lines().collect(Collectors.joining("\n"));
-            } catch (Exception e) {
+            try {
+                text = AssetText.read(entry.getValue()::open);
+            } catch (IOException e) {
+                findings.add(Finding.error(file.getNamespace() + ":" + file.getPath(), 0,
+                        "cannot be read, so none of the DevTool's keys in it apply: " + e.getMessage(),
+                        "Run /reload, and check the file if this is still here"));
                 continue;
             }
             try {
@@ -240,7 +261,8 @@ public final class VariantData extends SimplePreparableReloadListener<VariantDat
 
     @Override
     protected void apply(Snapshot snapshot, ResourceManager manager, ProfilerFiller profiler) {
-        set(snapshot);
+        current = snapshot;
+        Variants.clearCaches();
         if (snapshot.any()) {
             LostCitiesDevTool.LOGGER.info("DevTool variants: {} buildings, {} multibuildings, "
                             + "{} parts, {} city styles and {} scattered units declare rotations, skins, "

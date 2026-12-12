@@ -46,18 +46,13 @@ public abstract class ChunkDriverMixin implements KeptDriver {
         throw new AssertionError();
     }
 
-    @Shadow
-    public abstract void incY();
-
     @Override
-    public ChunkDriver lostcitiesdevtool$addKept(BlockState state) {
+    public void lostcitiesdevtool$keep(BlockState state) {
         // Structure void keeps what was there, as correct() makes it.
         if (!(state.getBlock() instanceof StructureVoidBlock)) {
             setBlock(current, state);
             lostcitiesdevtool$kept.add(current.asLong());
         }
-        incY();
-        return (ChunkDriver) (Object) this;
     }
 
     @Inject(method = "updateAdjacent(Lnet/minecraft/world/level/block/state/BlockState;"

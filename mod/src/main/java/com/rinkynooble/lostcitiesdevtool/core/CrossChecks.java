@@ -41,48 +41,48 @@ public final class CrossChecks {
         palettes(a, out);
         turnedParts(a, out);
         scattered(a, out);
+        skinPalettes(a, out);
         return out;
+    }
+
+    private static boolean turns(JsonObject o) {
+        return VariantKeys.rotations(o.get(VariantKeys.ROTATIONS), new ArrayList<>()).turns();
     }
 
     /** The buildings that turn: their own `rotations`, or a turning multibuilding's or scattered file's chunks. */
     public static Set<String> turning(Assets a) {
         Set<String> out = new TreeSet<>();
-        List<String> ignored = new ArrayList<>();
-        for (Map.Entry<String, JsonObject> b : a.of("buildings").entrySet()) {
-            if (VariantKeys.rotations(b.getValue().get(VariantKeys.ROTATIONS), ignored).turns()) {
-                out.add(b.getKey());
+        a.of("buildings").forEach((id, b) -> {
+            if (turns(b)) {
+                out.add(id);
             }
-        }
+        });
         for (JsonObject m : a.of("multibuildings").values()) {
-            if (VariantKeys.rotations(m.get(VariantKeys.ROTATIONS), ignored).turns()) {
-                chunks(m, out);
+            if (turns(m)) {
+                out.addAll(chunks(m));
             }
         }
-        Map<String, Boolean> listed = listed(a);
-        for (Map.Entry<String, JsonObject> s : a.of("scattered").entrySet()) {
-            if (!VariantKeys.rotations(s.getValue().get(VariantKeys.ROTATIONS), ignored).turns()
-                    || !listed.getOrDefault(s.getKey(), true)) {
-                continue;
-            }
-            String multi = Json.string(s.getValue(), "multibuilding", null);
-            if (multi != null) {
-                JsonObject m = a.of("multibuildings").get(qualify(multi));
-                if (m != null) {
-                    chunks(m, out);
-                }
-                continue;
-            }
-            for (JsonElement b : Json.array(s.getValue(), "buildings")) {
-                if (b.isJsonPrimitive()) {
-                    out.add(qualify(b.getAsString()));
+        Set<String> roadside = roadsideOnly(a);
+        a.of("scattered").forEach((id, s) -> {
+            if (turns(s) && !roadside.contains(id)) {
+                String multi = Json.string(s, "multibuilding", null);
+                if (multi == null) {
+                    for (JsonElement b : Json.array(s, "buildings")) {
+                        if (b.isJsonPrimitive()) {
+                            out.add(qualify(b.getAsString()));
+                        }
+                    }
+                } else if (a.of("multibuildings").containsKey(qualify(multi))) {
+                    out.addAll(chunks(a.of("multibuildings").get(qualify(multi))));
                 }
             }
-        }
+        });
         return out;
     }
 
-    /** The building on each chunk of a multibuilding. */
-    private static void chunks(JsonObject multi, Set<String> out) {
+    /** The buildings on a multibuilding's chunks, each once, in the order its grid gives them. */
+    private static Set<String> chunks(JsonObject multi) {
+        Set<String> out = new LinkedHashSet<>();
         for (JsonElement row : Json.array(multi, "buildings")) {
             if (row.isJsonArray()) {
                 for (JsonElement c : row.getAsJsonArray()) {
@@ -92,40 +92,37 @@ public final class CrossChecks {
                 }
             }
         }
+        return out;
     }
 
     /**
-     * Every scattered file a world style lists, and whether any entry stands it away
-     * from a highway. {@code nearhighway} is on the entry, so one file can be both.
+     * The scattered files that world styles list, every time as {@code nearhighway}. That is
+     * on the entry and not on the file, so one listed both ways is not among them.
      */
-    static Map<String, Boolean> listed(Assets a) {
-        Map<String, Boolean> out = new java.util.TreeMap<>();
+    static Set<String> roadsideOnly(Assets a) {
+        Set<String> beside = new TreeSet<>();
+        Set<String> away = new HashSet<>();
         for (JsonObject w : a.of("worldstyles").values()) {
             JsonObject settings = Json.object(w, "scattered");
             if (settings == null) {
                 continue;
             }
             for (JsonElement e : Json.array(settings, "list")) {
-                if (!e.isJsonObject()) {
-                    continue;
-                }
-                String name = Json.string(e.getAsJsonObject(), "name", null);
-                JsonElement near = e.getAsJsonObject().get("nearhighway");
-                boolean highway = near != null && near.isJsonPrimitive()
-                        && near.getAsJsonPrimitive().isBoolean() && near.getAsBoolean();
+                String name = e.isJsonObject() ? Json.string(e.getAsJsonObject(), "name", null) : null;
                 if (name != null) {
-                    out.merge(qualify(name), !highway, Boolean::logicalOr);
+                    (VariantKeys.bool(e.getAsJsonObject().get("nearhighway")) ? beside : away).add(qualify(name));
                 }
             }
         }
-        return out;
+        beside.removeAll(away);
+        return beside;
     }
 
     // ------------------------------------------------------------------ 5. scattered files
 
     /** Keys on a scattered file that nothing will read. */
     static void scattered(Assets a, List<Finding> out) {
-        Map<String, Boolean> listed = listed(a);
+        Set<String> roadside = roadsideOnly(a);
         for (Map.Entry<String, JsonObject> s : a.of("scattered").entrySet()) {
             for (String key : VariantKeys.NOT_ON_SCATTERED) {
                 if (s.getValue().has(key)) {
@@ -135,12 +132,31 @@ public final class CrossChecks {
                             "Remove it. `rotations`, `skins` and `connections` are the keys read here"));
                 }
             }
-            if (VariantKeys.rotations(s.getValue().get(VariantKeys.ROTATIONS), new ArrayList<>()).turns()
-                    && !listed.getOrDefault(s.getKey(), true)) {
+            // With `rotatable`, any turning key still has Lost Cities' turn to the road reach every block.
+            if (turns(s.getValue()) && roadside.contains(s.getKey())
+                    && !VariantKeys.bool(s.getValue().get("rotatable"))) {
                 out.add(Finding.warn(file("scattered", s.getKey()), 0,
                         "`rotations` is ignored: every world style that lists this file has it `nearhighway`, "
                                 + "and a unit beside a highway keeps facing the road",
                         "Remove it, or use Lost Cities' `rotatable` to let the unit stand on any side of a road"));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 6. skins' palettes
+
+    /** A skin naming a palette no pack has, which is laid without it. */
+    static void skinPalettes(Assets a, List<Finding> out) {
+        for (String kind : List.of("buildings", "multibuildings", "parts", "scattered")) {
+            for (Map.Entry<String, JsonObject> e : a.of(kind).entrySet()) {
+                for (VariantKeys.Skin s : VariantKeys.skins(e.getValue().get(VariantKeys.SKINS), new ArrayList<>())) {
+                    if (s.palette() != null && !a.of("palettes").containsKey(qualify(s.palette()))) {
+                        out.add(Finding.warn(file(kind, e.getKey()), 0,
+                                "skin `" + s.name() + "` names palette `" + s.palette() + "`, which no pack has, "
+                                        + "so the skin is laid without it",
+                                "Name a file in a pack's lostcities/palettes folder"));
+                    }
+                }
             }
         }
     }
@@ -337,32 +353,16 @@ public final class CrossChecks {
             if (cellars == null) {
                 cellars = new int[]{0, 0};
             }
-            Set<String> done = new HashSet<>();
-            for (JsonElement row : grid) {
-                if (!row.isJsonArray()) {
-                    continue;
-                }
-                for (JsonElement cell : row.getAsJsonArray()) {
-                    if (!cell.isJsonPrimitive()) {
-                        continue;
-                    }
-                    String id = qualify(cell.getAsString());
-                    if (id.equals(anchorId) || !done.add(id)) {
-                        continue;
-                    }
-                    JsonObject b = a.of("buildings").get(id);
-                    if (b == null) {
-                        continue;
-                    }
-                    String gap = missing(b, floors, cellars);
-                    if (gap != null) {
-                        out.add(Finding.error(file("multibuildings", mb.getKey()), 0,
-                                "chunk building " + id + " has no part for " + gap + ", and every chunk takes "
-                                        + anchorId + "'s " + range(floors) + " floors and " + range(cellars)
-                                        + " cellars; that chunk fails with \"No part condition matches\"",
-                                "Give " + id + " a part for every level of " + anchorId
-                                        + "'s count, or make the first chunk a building with the same count"));
-                    }
+            for (String id : chunks(mb.getValue())) {
+                JsonObject b = a.of("buildings").get(id);
+                String gap = b == null || id.equals(anchorId) ? null : missing(b, floors, cellars);
+                if (gap != null) {
+                    out.add(Finding.error(file("multibuildings", mb.getKey()), 0,
+                            "chunk building " + id + " has no part for " + gap + ", and every chunk takes "
+                                    + anchorId + "'s " + range(floors) + " floors and " + range(cellars)
+                                    + " cellars; that chunk fails with \"No part condition matches\"",
+                            "Give " + id + " a part for every level of " + anchorId
+                                    + "'s count, or make the first chunk a building with the same count"));
                 }
             }
         }

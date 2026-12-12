@@ -3,6 +3,7 @@ package com.rinkynooble.lostcitiesdevtool.validate;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.rinkynooble.lostcitiesdevtool.core.AssetValidator;
+import com.rinkynooble.lostcitiesdevtool.core.AssetText;
 import com.rinkynooble.lostcitiesdevtool.core.Finding;
 import com.rinkynooble.lostcitiesdevtool.core.Json5Text;
 import com.rinkynooble.lostcitiesdevtool.platform.Config;
@@ -14,12 +15,11 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 
-import java.io.BufferedReader;
+import java.io.IOException;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.Map;
 
 /**
@@ -98,14 +98,9 @@ public class ValidationListener extends SimplePreparableReloadListener<List<Find
                          Resource resource) {
         String file = id.getNamespace() + ":" + id.getPath();
         String raw;
-        try (BufferedReader reader = resource.openAsReader()) {
-            // Joined, not reduced. `reduce` with `+` allocates a fresh String for
-            // every line and copies everything accumulated before it, which is
-            // quadratic in the size of the file. Measured on a 132 KB, 5268 line
-            // palette: 56ms against 1ms, for the same string. This runs once per
-            // Lost Cities asset on every datapack load and every reload.
-            raw = reader.lines().collect(Collectors.joining("\n"));
-        } catch (Exception e) {
+        try {
+            raw = AssetText.read(resource::open);
+        } catch (IOException e) {
             findings.add(Finding.error(file, 0, "cannot be read: " + e.getMessage(),
                     "Check the file exists and is readable"));
             return;

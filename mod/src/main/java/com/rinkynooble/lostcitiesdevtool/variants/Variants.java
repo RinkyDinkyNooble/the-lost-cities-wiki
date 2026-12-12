@@ -4,6 +4,7 @@ import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
 import com.rinkynooble.lostcitiesdevtool.platform.LostCitiesDevTool;
 import mcjty.lostcities.api.ILostCityBuilding;
 import mcjty.lostcities.api.ILostCityMultiBuilding;
+import mcjty.lostcities.setup.CustomRegistries;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
@@ -11,6 +12,8 @@ import mcjty.lostcities.worldgen.lost.Transform;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.MultiBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.MultiBuildingRE;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.CommonLevelAccessor;
 
@@ -75,6 +78,13 @@ public final class Variants {
     private static final Pattern SUFFIX = Pattern.compile("^(.*)\\.r(90|180|270)$");
     private static final Map<String, MultiBuilding> BY_NAME = new ConcurrentHashMap<>();
 
+    /** The id a turned copy's name would be a copy of, or null for any other name. */
+    @Nullable
+    static String copyOf(String id) {
+        Matcher m = SUFFIX.matcher(id);
+        return m.matches() ? m.group(1) : null;
+    }
+
     /**
      * The multibuilding turned {@code quarters} times. Its name is the base's with
      * {@code .r90}, {@code .r180} or {@code .r270}, which is what Lost Cities stores
@@ -97,8 +107,8 @@ public final class Variants {
                 grid.add(row);
             }
             MultiBuildingRE re = new MultiBuildingRE(
-                    VariantKeys.turnedDimX(q, base.getDimX(), base.getDimZ()),
-                    VariantKeys.turnedDimX(q, base.getDimZ(), base.getDimX()),
+                    VariantKeys.turnedSize(q, base.getDimX(), base.getDimZ()),
+                    VariantKeys.turnedSize(q, base.getDimZ(), base.getDimX()),
                     VariantKeys.turnGrid(q, grid, base.getDimX(), base.getDimZ()));
             re.setRegistryName(new ResourceLocation(id.getNamespace(),
                     id.getPath() + ".r" + VariantKeys.DEGREES[q]));
@@ -113,7 +123,8 @@ public final class Variants {
      * Cities keeps plans and areas holding a turned copy across the points where the
      * copies are made again, so two objects of one name must answer alike. The name
      * decides because the registry hook gives every {@code .r90}, {@code .r180} and
-     * {@code .r270} name to a turned copy.
+     * {@code .r270} name to a turned copy, but for a file of that name with nothing to be
+     * a copy of.
      */
     @Nullable
     public static Turned turnedOf(@Nullable ILostCityMultiBuilding mb) {
@@ -122,13 +133,13 @@ public final class Variants {
         }
         ResourceLocation id = mb.getId();
         Matcher m = id == null ? null : SUFFIX.matcher(id.getPath());
-        if (m == null || !m.matches()) {
+        if (m == null || !m.matches() || VariantData.named(id.toString())) {
             return null;
         }
         int q = Integer.parseInt(m.group(2)) / 90;
         // The authored grid's size, and where its (0, 0) went.
-        int dimX = VariantKeys.turnedDimX(q, mb.getDimX(), mb.getDimZ());
-        int dimZ = VariantKeys.turnedDimX(q, mb.getDimZ(), mb.getDimX());
+        int dimX = VariantKeys.turnedSize(q, mb.getDimX(), mb.getDimZ());
+        int dimZ = VariantKeys.turnedSize(q, mb.getDimZ(), mb.getDimX());
         int[] at = VariantKeys.turnCell(q, 0, 0, dimX, dimZ);
         return new Turned(new ResourceLocation(id.getNamespace(), m.group(1)), q, mb.getBuilding(at[0], at[1]));
     }
@@ -139,23 +150,39 @@ public final class Variants {
         return (t == null ? mb.getId() : t.base()).toString();
     }
 
-    /** For the registry hook: a turned name resolved to its turned copy, or null. */
+    /**
+     * For the registry hook: a turned name resolved to its turned copy, or null where the
+     * name is a file's own. A file named {@code x.r90} is its own where there is no
+     * {@code x} to turn, and with the variants switched off.
+     */
     @Nullable
     public static MultiBuilding resolve(CommonLevelAccessor level, ResourceLocation name) {
         Matcher m = SUFFIX.matcher(name.getPath());
-        if (!m.matches()) {
+        if (!m.matches() || VariantData.named(name.toString())) {
             return null;
         }
         MultiBuilding cached = BY_NAME.get(name.toString());
+        if (!com.rinkynooble.lostcitiesdevtool.platform.Config.variants()) {
+            // Only a copy a plan already holds, where they were switched off in a running server.
+            return declared(level, CustomRegistries.MULTIBUILDINGS_REGISTRY_KEY, name) ? null : cached;
+        }
         if (cached != null) {
             return cached;
         }
-        MultiBuilding base = AssetRegistries.MULTI_BUILDINGS.get(level,
-                new ResourceLocation(name.getNamespace(), m.group(1)));
-        if (base == null) {
+        // A name that is neither a file nor a copy is Lost Cities' to report.
+        ResourceLocation base = new ResourceLocation(name.getNamespace(), m.group(1));
+        if (!declared(level, CustomRegistries.MULTIBUILDINGS_REGISTRY_KEY, base)) {
             return null;
         }
-        return turned(base, Integer.parseInt(m.group(2)) / 90);
+        return turned(AssetRegistries.MULTI_BUILDINGS.get(level, base), Integer.parseInt(m.group(2)) / 90);
+    }
+
+    /**
+     * Whether a pack has an asset. Asked before Lost Cities' own lookup, which throws for
+     * one that is not there and so fails the chunk being laid.
+     */
+    static boolean declared(CommonLevelAccessor level, ResourceKey<? extends Registry<?>> kind, ResourceLocation id) {
+        return level.registryAccess().registry(kind).map(r -> r.containsKey(id)).orElse(false);
     }
 
     // ------------------------------------------------------------------ facing
@@ -172,22 +199,14 @@ public final class Variants {
         if (info.buildingType == null) {
             return 0;
         }
-        VariantKeys.Asset a = VariantData.building(info.buildingType.getId().toString());
-        if (a == null || !a.rotations().turns()) {
-            return 0;
-        }
-        return a.rotations().pick(VariantKeys.unit(VariantKeys.mix(info.provider.getSeed(), ROT,
-                info.coord.chunkX(), info.coord.chunkZ())));
+        return VariantData.building(info.buildingType.getId().toString()).rotations().pick(VariantKeys.roll(
+                info.provider.getSeed(), ROT, info.coord.chunkX(), info.coord.chunkZ()));
     }
 
     /** A multibuilding's quarter turns for one draw in an area. */
     public static int multiQuarters(MultiBuilding mb, long seed, ChunkCoord area, int draw) {
-        VariantKeys.Asset a = VariantData.multi(mb.getId().toString());
-        if (a == null || !a.rotations().turns()) {
-            return 0;
-        }
-        return a.rotations().pick(VariantKeys.unit(VariantKeys.mix(seed, MBROT,
-                area.chunkX(), area.chunkZ(), draw)));
+        return VariantData.multi(mb.getId().toString()).rotations().pick(VariantKeys.roll(
+                seed, MBROT, area.chunkX(), area.chunkZ(), draw));
     }
 
     /** The quarter turns of one of Lost Cities' rotations. */
@@ -228,13 +247,23 @@ public final class Variants {
 
     /** The group a building counts as for selection: its `group` key, else its id. */
     public static String buildingGroup(String id) {
-        VariantKeys.Asset a = VariantData.building(id);
-        return a != null && a.group() != null ? a.group() : id;
+        String group = VariantData.building(id).group();
+        return group != null ? group : id;
     }
 
     public static String multiGroup(String id) {
-        VariantKeys.Asset a = VariantData.multi(id);
-        return a != null && a.group() != null ? a.group() : id;
+        String group = VariantData.multi(id).group();
+        return group != null ? group : id;
+    }
+
+    /** The id a placed building is known by: its multibuilding's, or its own where {@code mb} is null. */
+    public static String placedId(@Nullable ILostCityMultiBuilding mb, ILostCityBuilding building) {
+        return mb != null ? multiId(mb) : building.getId().toString();
+    }
+
+    /** The group a placed building counts as: its multibuilding's, or its own where {@code mb} is null. */
+    public static String placedGroup(@Nullable ILostCityMultiBuilding mb, ILostCityBuilding building) {
+        return mb != null ? multiGroup(multiId(mb)) : buildingGroup(building.getId().toString());
     }
 
     /** The group a planned chunk's building belongs to, or null where it has none. */
@@ -243,10 +272,7 @@ public final class Variants {
         if (c == null || !c.isCity || !c.couldHaveBuilding) {
             return null;
         }
-        if (c.multiBuilding != null) {
-            return multiGroup(multiId(c.multiBuilding));
-        }
-        return c.buildingType == null ? null : buildingGroup(c.buildingType.getId().toString());
+        return c.multiBuilding == null && c.buildingType == null ? null : placedGroup(c.multiBuilding, c.buildingType);
     }
 
     // ------------------------------------------------------------------ norepeat

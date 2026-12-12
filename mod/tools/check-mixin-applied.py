@@ -53,6 +53,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 
 sys.path.insert(0, "testrig")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -71,7 +72,12 @@ CITY = "lostcities:lostcity"
 # Mixin, and the class it patches. The target is what gets exported, so the
 # pairing is what makes a failure name the mixin rather than a file path.
 TARGETS = [
+    ("AssetRegistryMixin",
+     "mcjty/lostcities/worldgen/lost/cityassets/RegistryAssetRegistry"),
+    ("BuildingInfoAccessor", "mcjty/lostcities/worldgen/lost/BuildingInfo"),
     ("BuildingInfoMixin", "mcjty/lostcities/worldgen/lost/BuildingInfo"),
+    ("BuildingInfoStreetMixin", "mcjty/lostcities/worldgen/lost/BuildingInfo"),
+    ("ChunkDriverMixin", "mcjty/lostcities/worldgen/ChunkDriver"),
     ("ConditionContextAccessor",
      "mcjty/lostcities/worldgen/lost/cityassets/ConditionContext"),
     ("ConditionContextMixin",
@@ -80,8 +86,13 @@ TARGETS = [
     ("LostCityFeatureMixin", "mcjty/lostcities/worldgen/LostCityFeature"),
     ("LostCitySphereFeatureMixin", "mcjty/lostcities/worldgen/LostCitySphereFeature"),
     ("LostCityTerrainFeatureMixin", "mcjty/lostcities/worldgen/LostCityTerrainFeature"),
+    ("MultiChunkMixin", "mcjty/lostcities/worldgen/lost/MultiChunk"),
     ("PathPackResourcesAccessor", "net/minecraft/server/packs/PathPackResources"),
     ("ProfileSetupMixin", "mcjty/lostcities/config/ProfileSetup"),
+    ("ScatteredMixin", "mcjty/lostcities/worldgen/gen/Scattered"),
+    ("ScatteredPlanAccessor", "mcjty/lostcities/worldgen/gen/Scattered$ScatteredPlan"),
+    ("VariantBuildingInfoMixin", "mcjty/lostcities/worldgen/lost/BuildingInfo"),
+    ("VariantTerrainMixin", "mcjty/lostcities/worldgen/LostCityTerrainFeature"),
 ]
 
 # The two in the mixin config's "client" list. A dedicated server never loads
@@ -89,6 +100,24 @@ TARGETS = [
 # failure. They are named rather than left out, so that a mixin moved from the
 # common list to the client list is visible rather than silently unchecked.
 CLIENT_ONLY = ["GuiLCConfigAccessor", "LostCitySetupMixin"]
+
+
+def listed():
+    """The mixins the jar's own config lists, and what this file knows of them.
+
+    The Forge and NeoForge jars do not carry the same ones, so the jar says which of
+    TARGETS to ask for. One it lists that this file does not know is a failure: eight were
+    added in 3.4.0 and 3.5.0 and went unchecked while this still said all were applied.
+    """
+    with zipfile.ZipFile(JAR) as z:
+        name = next(n for n in z.namelist() if n.endswith(".mixins.json"))
+        config = json.loads(z.read(name))
+    for mixin in config["mixins"] + config.get("server", []):
+        if mixin not in dict(TARGETS):
+            fail("%s is in the jar's mixin config and not in this check's TARGETS" % mixin)
+    if sorted(config["client"]) != sorted(CLIENT_ONLY):
+        fail("the jar's client mixins are %s, not %s" % (config["client"], CLIENT_ONLY))
+    return [(m, t) for m, t in TARGETS if m in config["mixins"]]
 
 # spheres reaches LostCitySphereFeature, which nothing else does. The second
 # reaches LostCityTerrainFeature, which spheres did not.
@@ -196,7 +225,8 @@ try:
     text = "\n".join(log)
 
     print()
-    for mixin, target in TARGETS:
+    checked = listed()
+    for mixin, target in checked:
         path = os.path.join(EXPORT, target.replace("/", os.sep) + ".class")
         # MixinPlugin's call, on a Lost Cities without the code a repair patches.
         # check-neoforge-boot checks that call against what the jar really holds.
@@ -229,4 +259,4 @@ print("\n" + "=" * 72)
 if failures:
     print("FAILED (%d)" % len(failures))
     raise SystemExit(1)
-print("all %d server side mixins applied to their targets" % len(TARGETS))
+print("all %d server side mixins applied to their targets" % len(checked))

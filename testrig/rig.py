@@ -18,6 +18,8 @@ failure. They boot the version versions.json names under "checks", so moving the
 to another Lost Cities, loader or Minecraft version is that one line.
 """
 import argparse
+import atexit
+import contextlib
 import glob
 import io
 import json
@@ -741,6 +743,84 @@ def boot(must_start=True, jvm_args=()):
         print("\n".join(log[-25:]))
         raise SystemExit("server did not start")
     return None, log
+
+
+@contextlib.contextmanager
+def server(**options):
+    """A booted checks' server as `(con, log)`, stopped however the block ends."""
+    from rcon import Rcon
+    proc, log = boot(**options)
+    try:
+        with Rcon(port=25575, password="lcwiki") as con:
+            yield con, log
+    finally:
+        try:
+            with Rcon(port=25575, password="lcwiki") as con:
+                con.command("stop")
+        except Exception:
+            pass
+        stopped(proc)
+
+
+def borrow(*paths, scratch=()):
+    """Set the rig's own files or folders aside now, and put them back when the check ends.
+
+    A run that was killed leaves its fixture in place and the rig's own copy set aside.
+    That copy is the one to keep, so one found here is never overwritten. Where the rig
+    had no such file, the fixture's is removed at the end. `scratch` is only ever the
+    check's own, such as the world, and is removed.
+    """
+    def drop(path):
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.isfile(path):
+            os.remove(path)
+
+    def restore():
+        for path in scratch:
+            drop(path)
+        for path in paths:
+            drop(path)
+            if os.path.exists(path + ".kept"):
+                shutil.move(path + ".kept", path)
+
+    for path in paths:
+        if not os.path.exists(path + ".kept"):
+            if os.path.isdir(path):
+                shutil.copytree(path, path + ".kept")
+            elif os.path.isfile(path):
+                shutil.copy(path, path + ".kept")
+    atexit.register(restore)
+
+
+def count(con, dimension, block, box, to):
+    """How many of `block` (a block predicate) stand in a box, (x1, y1, z1, x2, y2, z2).
+
+    Counted by a filtered `/clone` to `to`, (x, y, z), which must be loaded and clear of
+    the box. A clone that was refused is a failure and not a count of 0: every "none of
+    this block stands here" would otherwise pass on a chunk that is not loaded.
+    """
+    reply = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d filtered %s"
+                        % ((dimension,) + tuple(box) + tuple(to) + (block,)))
+    found = re.search(r"cloned ([0-9]+) block", reply)
+    if found:
+        return int(found.group(1))
+    if "No blocks were cloned" not in reply:
+        fail("could not count %s in %s: %s" % (block, box, reply.strip()[:160]))
+    return 0
+
+
+def lowest(con, dimension, block, x, z, low, high, to):
+    """The lowest y of `block` in a column between two heights, by halving, or None."""
+    if not count(con, dimension, block, (x, low, z, x, high, z), (to[0], low, to[2])):
+        return None
+    while low < high:
+        middle = (low + high) // 2
+        if count(con, dimension, block, (x, low, z, x, middle, z), (to[0], low, to[2])):
+            high = middle
+        else:
+            low = middle + 1
+    return low
 
 
 def await_loaded(con, dimension, x1, z1, x2, z2, timeout=60):

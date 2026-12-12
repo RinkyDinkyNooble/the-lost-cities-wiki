@@ -23,14 +23,12 @@ import glob
 import io
 import json
 import os
-import re
 import shutil
 import sys
 import time
 
 sys.path.insert(0, "testrig")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-from rcon import Rcon  # noqa: E402
 import rig  # noqa: E402
 from rig import fail, failures  # noqa: E402
 
@@ -40,9 +38,7 @@ CITY = "lostcities:lostcity"
 WORLD = os.path.join(SERVER, "world")
 MODS = os.path.join(SERVER, "mods")
 LC_CONFIG = os.path.join(SERVER, "config", "lostcities")
-KEPT_LC = LC_CONFIG + ".kept"
 MOD_CONFIG = os.path.join(SERVER, "config", "lostcities_devtool-common.toml")
-KEPT_MOD = MOD_CONFIG + ".kept"
 NS = "tpack"
 LOW, HIGH = 40, 167
 SQUARE = range(0, 8)
@@ -133,23 +129,12 @@ PROFILE = {
 
 
 def count(con, block, x1, z1, x2=None, z2=None):
-    x2 = x1 if x2 is None else x2
-    z2 = z1 if z2 is None else z2
-    reply = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d filtered %s"
-                        % (CITY, x1, LOW, z1, x2, HIGH, z2, DEST, LOW, DEST, block))
-    m = re.search(r"([0-9]+) block", reply)
-    return int(m.group(1)) if m else 0
+    return rig.count(con, CITY, block, (x1, LOW, z1, x1 if x2 is None else x2, HIGH, z1 if z2 is None else z2),
+                     (DEST, LOW, DEST))
 
 
 # ------------------------------------------------------------------ the rig's own
 
-for live, kept in ((LC_CONFIG, KEPT_LC), (MOD_CONFIG, KEPT_MOD)):
-    if os.path.exists(kept):
-        shutil.rmtree(kept) if os.path.isdir(kept) else os.remove(kept)
-    if os.path.isdir(live):
-        shutil.copytree(live, kept)
-    elif os.path.isfile(live):
-        shutil.copy(live, kept)
 EXTRA = [os.path.join(MODS, os.path.basename(j)) for j in extra_jars()]
 
 
@@ -159,22 +144,10 @@ def restore():
                                                                     "moonlight-common.toml")]:
         if os.path.isfile(path):
             os.remove(path)
-    for live, kept in ((LC_CONFIG, KEPT_LC), (MOD_CONFIG, KEPT_MOD)):
-        if os.path.isdir(live):
-            shutil.rmtree(live)
-        elif os.path.isfile(live):
-            os.remove(live)
-        if os.path.isdir(kept):
-            shutil.copytree(kept, live)
-            shutil.rmtree(kept)
-        elif os.path.isfile(kept):
-            shutil.copy(kept, live)
-            os.remove(kept)
-    if os.path.isdir(WORLD):
-        shutil.rmtree(WORLD)
 
 
 atexit.register(restore)
+rig.borrow(LC_CONFIG, MOD_CONFIG, scratch=[WORLD])
 rig.install(SERVER, JAR)
 for j in extra_jars():
     shutil.copy(j, MODS)
@@ -190,47 +163,34 @@ io.open(os.path.join(LC_CONFIG, "common.toml"), "w", encoding="utf-8", newline="
     '[profiles]\n\tdimensionsWithProfiles = ["%s=%s"]\n' % (CITY, NS))
 io.open(MOD_CONFIG, "w", encoding="utf-8", newline="\n").write("[variants]\n\tvariants = true\n")
 
-proc, log = rig.boot()
 seen = {}
-try:
-    with Rcon(port=25575, password="lcwiki") as con:
-        n = SQUARE[-1] * 16 + 15
-        con.command("execute in %s run forceload add -16 -16 %d %d" % (CITY, n + 16, n + 16))
-        con.command("execute in %s run forceload add %d %d %d %d" % (CITY, DEST, DEST, DEST + 31, DEST + 31))
-        deadline = time.time() + 300
-        while time.time() < deadline:
-            if count(con, "minecraft:white_concrete", n - 8, n - 8) > 0 and \
-                    count(con, "minecraft:white_concrete", 8, 8) > 0:
-                break
-            time.sleep(5)
-        time.sleep(5)
-        for cx in SQUARE:
-            for cz in SQUARE:
-                bx, bz = cx * 16, cz * 16
-                name = next((k for k, b in MARKS.items() if count(con, b, bx + 7, bz + 7) > 0), None)
-                if name is None:
-                    continue
-                q = TURNS[name]
-                facing = SIDES[(SIDES.index("west") + q) % 4]
-                cell = {"paintings": count(con, PAINTING, bx, bz, bx + 15, bz + 15), "right": 0, "air": 0,
-                        "facing": set()}
-                for (x, z), offset in WRITTEN.items():
-                    tx, tz = turn_cell(q, x, z)
-                    if count(con, "%s[facing=%s,x_offset=%d]" % (PAINTING, facing, offset), bx + tx, bz + tz):
-                        cell["right"] += 1
-                    elif count(con, PAINTING, bx + tx, bz + tz) == 0:
-                        cell["air"] += 1
-                    for side in SIDES:
-                        if count(con, "%s[facing=%s]" % (PAINTING, side), bx + tx, bz + tz):
-                            cell["facing"].add(side)
-                seen.setdefault(name, []).append(cell)
-finally:
-    try:
-        with Rcon(port=25575, password="lcwiki") as con:
-            con.command("stop")
-    except Exception:
-        pass
-    rig.stopped(proc)
+with rig.server() as (con, _):
+    n = SQUARE[-1] * 16 + 15
+    con.command("execute in %s run forceload add -16 -16 %d %d" % (CITY, n + 16, n + 16))
+    con.command("execute in %s run forceload add %d %d %d %d" % (CITY, DEST, DEST, DEST + 31, DEST + 31))
+    rig.await_loaded(con, CITY, DEST, DEST, DEST + 31, DEST + 31)
+    rig.await_loaded(con, CITY, -16, -16, n + 16, n + 16, timeout=300)
+    time.sleep(5)
+    for cx in SQUARE:
+        for cz in SQUARE:
+            bx, bz = cx * 16, cz * 16
+            name = next((k for k, b in MARKS.items() if count(con, b, bx + 7, bz + 7) > 0), None)
+            if name is None:
+                continue
+            q = TURNS[name]
+            facing = SIDES[(SIDES.index("west") + q) % 4]
+            cell = {"paintings": count(con, PAINTING, bx, bz, bx + 15, bz + 15), "right": 0, "air": 0,
+                    "facing": set()}
+            for (x, z), offset in WRITTEN.items():
+                tx, tz = turn_cell(q, x, z)
+                if count(con, "%s[facing=%s,x_offset=%d]" % (PAINTING, facing, offset), bx + tx, bz + tz):
+                    cell["right"] += 1
+                elif count(con, PAINTING, bx + tx, bz + tz) == 0:
+                    cell["air"] += 1
+                for side in SIDES:
+                    if count(con, "%s[facing=%s]" % (PAINTING, side), bx + tx, bz + tz):
+                        cell["facing"].add(side)
+            seen.setdefault(name, []).append(cell)
 
 for name, q in TURNS.items():
     cells = seen.get(name, [])

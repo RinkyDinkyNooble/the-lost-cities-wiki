@@ -1,10 +1,6 @@
 package com.rinkynooble.lostcitiesdevtool.mixin;
 
-import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
-import com.rinkynooble.lostcitiesdevtool.platform.Config;
 import com.rinkynooble.lostcitiesdevtool.variants.GenContext;
-import com.rinkynooble.lostcitiesdevtool.variants.KeptDriver;
-import com.rinkynooble.lostcitiesdevtool.variants.Settle;
 import com.rinkynooble.lostcitiesdevtool.variants.Variants;
 import mcjty.lostcities.worldgen.ChunkDriver;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
@@ -45,22 +41,9 @@ public abstract class VariantTerrainMixin {
     private int lostcitiesdevtool$floor(LostCityTerrainFeature self, BuildingInfo info, IBuildingPart part,
                                         Transform transform, int ox, int oy, int oz,
                                         LostCityTerrainFeature.HardAirSetting air) {
-        GenContext ctx = Config.variants() ? GenContext.of(info, part, oy) : null;
-        if (ctx == null) {
-            return self.generatePart(info, part, transform, ox, oy, oz, air);
-        }
-        GenContext previous = GenContext.CURRENT.get();
-        GenContext.CURRENT.set(ctx);
-        try {
-            Transform t = transform == Transform.ROTATE_NONE ? Variants.transform(ctx.quarters()) : transform;
-            return self.generatePart(info, part, t, ox, oy, oz, air);
-        } finally {
-            if (previous == null) {
-                GenContext.CURRENT.remove();
-            } else {
-                GenContext.CURRENT.set(previous);
-            }
-        }
+        GenContext ctx = GenContext.of(info, part, oy);
+        Transform t = ctx != null && transform == Transform.ROTATE_NONE ? Variants.transform(ctx.quarters()) : transform;
+        return GenContext.laying(ctx, () -> self.generatePart(info, part, t, ox, oy, oz, air));
     }
 
     /** The palette: skins' palettes laid over Lost Cities' merge at their level. */
@@ -71,7 +54,7 @@ public abstract class VariantTerrainMixin {
                     + "Lmcjty/lostcities/worldgen/lost/cityassets/CompiledPalette;"))
     private CompiledPalette lostcitiesdevtool$palette(LostCityTerrainFeature self, BuildingInfo info,
                                                       IBuildingPart part) {
-        GenContext ctx = GenContext.CURRENT.get();
+        GenContext ctx = GenContext.current();
         return ctx == null ? self.computePalette(info, part) : ctx.palette(part);
     }
 
@@ -81,7 +64,7 @@ public abstract class VariantTerrainMixin {
                     + "get(C)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState lostcitiesdevtool$block(CompiledPalette palette, char c) {
         BlockState s = palette.get(c);
-        GenContext ctx = GenContext.CURRENT.get();
+        GenContext ctx = GenContext.current();
         return ctx == null ? s : ctx.map(c, s);
     }
 
@@ -95,7 +78,7 @@ public abstract class VariantTerrainMixin {
                     + "Lnet/minecraft/world/level/block/state/BlockState;)"
                     + "Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState lostcitiesdevtool$turn(LostCityTerrainFeature self, Transform transform, BlockState b) {
-        GenContext ctx = GenContext.CURRENT.get();
+        GenContext ctx = GenContext.current();
         return ctx == null ? self.transformBlockState(transform, b) : ctx.turn(b);
     }
 
@@ -104,15 +87,10 @@ public abstract class VariantTerrainMixin {
             at = @At(value = "INVOKE", target = "Lmcjty/lostcities/worldgen/ChunkDriver;"
                     + "add(Lnet/minecraft/world/level/block/state/BlockState;)Lmcjty/lostcities/worldgen/ChunkDriver;"))
     private ChunkDriver lostcitiesdevtool$place(ChunkDriver driver, BlockState state) {
-        GenContext ctx = GenContext.CURRENT.get();
-        if (ctx == null || ctx.connections == VariantKeys.Connections.LOSTCITIES) {
-            return driver.add(state);
-        }
-        if (ctx.connections == VariantKeys.Connections.KEEP) {
-            return ((KeptDriver) driver).lostcitiesdevtool$addKept(state);
-        }
-        if (Settle.settles(state)) {
-            Settle.enqueue(ctx.level(), driver.getCurrentCopy());
+        GenContext ctx = GenContext.current();
+        if (ctx != null && ctx.place(driver, state)) {
+            driver.incY();
+            return driver;
         }
         return driver.add(state);
     }
@@ -126,7 +104,7 @@ public abstract class VariantTerrainMixin {
                     target = "Lnet/minecraft/nbt/CompoundTag;copy()Lnet/minecraft/nbt/CompoundTag;"))
     private CompoundTag lostcitiesdevtool$command(CompoundTag tag) {
         CompoundTag copy = tag.copy();
-        GenContext ctx = GenContext.CURRENT.get();
+        GenContext ctx = GenContext.current();
         if (ctx != null && copy.contains("Command", Tag.TAG_STRING)) {
             copy.putString("Command", ctx.command(copy.getString("Command")));
         }

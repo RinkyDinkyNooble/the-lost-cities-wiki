@@ -2,9 +2,7 @@ package com.rinkynooble.lostcitiesdevtool.mixin;
 
 import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
 import com.rinkynooble.lostcitiesdevtool.variants.GenContext;
-import com.rinkynooble.lostcitiesdevtool.variants.KeptDriver;
 import com.rinkynooble.lostcitiesdevtool.variants.Scattering;
-import com.rinkynooble.lostcitiesdevtool.variants.Settle;
 import mcjty.lostcities.worldgen.ChunkDriver;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
 import mcjty.lostcities.worldgen.gen.Scattered;
@@ -17,11 +15,11 @@ import mcjty.lostcities.worldgen.lost.cityassets.MultiBuilding;
 import mcjty.lostcities.worldgen.lost.cityassets.ScatteredBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.data.ScatteredReference;
 import mcjty.lostcities.worldgen.lost.regassets.data.ScatteredSettings;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
@@ -49,10 +47,6 @@ public abstract class ScatteredMixin {
             + "Ljava/util/Random;ILmcjty/lostcities/worldgen/lost/cityassets/ScatteredBuilding$TerrainFix;"
             + "Ljava/lang/String;Lmcjty/lostcities/worldgen/lost/Transform;)V";
 
-    /** The plan of the chunk being laid, from its lookup to its building. */
-    @Unique
-    private static final ThreadLocal<Object> lostcitiesdevtool$plan = new ThreadLocal<>();
-
     @Shadow
     private static void generateScatteredBuilding(LostCityTerrainFeature feature, BuildingInfo info, Building building,
                                                   Random rand, int lowestLevel,
@@ -76,7 +70,7 @@ public abstract class ScatteredMixin {
     private static int lostcitiesdevtool$width(MultiBuilding mb, LostCityTerrainFeature feature,
                                                ScatteredSettings settings, int ax, int az) {
         int q = Scattering.roll(mb, feature.provider.getSeed(), ax, az);
-        return VariantKeys.turnedDimX(q, mb.getDimX(), mb.getDimZ());
+        return VariantKeys.turnedSize(q, mb.getDimX(), mb.getDimZ());
     }
 
     @Redirect(method = PLAN, at = @At(value = "INVOKE",
@@ -84,7 +78,7 @@ public abstract class ScatteredMixin {
     private static int lostcitiesdevtool$depth(MultiBuilding mb, LostCityTerrainFeature feature,
                                                ScatteredSettings settings, int ax, int az) {
         int q = Scattering.roll(mb, feature.provider.getSeed(), ax, az);
-        return VariantKeys.turnedDimX(q, mb.getDimZ(), mb.getDimX());
+        return VariantKeys.turnedSize(q, mb.getDimZ(), mb.getDimX());
     }
 
     /** The only facing Lost Cities gives a unit away from a highway. */
@@ -102,7 +96,7 @@ public abstract class ScatteredMixin {
     private static Object lostcitiesdevtool$planned(ConcurrentMap<Object, Object> plans, Object key,
                                                     Function<Object, Object> calculate) {
         Object plan = plans.computeIfAbsent(key, calculate);
-        lostcitiesdevtool$plan.set(plan);
+        Scattering.planned(plan);
         return plan;
     }
 
@@ -113,18 +107,15 @@ public abstract class ScatteredMixin {
                                               String supportPartName, Transform transform,
                                               LostCityTerrainFeature sameFeature, BuildingInfo sameInfo,
                                               ScatteredSettings settings) {
-        Object plan = lostcitiesdevtool$plan.get();
-        lostcitiesdevtool$plan.remove();
-        Scattering.Laying laying = Scattering.laying(plan, info, building, settings);
-        if (laying == null) {
+        Scattering.Unit unit = Scattering.begin(info, building, settings);
+        if (unit == null) {
             return;
         }
-        Scattering.LAYING.set(laying);
         try {
             generateScatteredBuilding(feature, info, building, rand, lowestLevel, terrainFix, supportPartName,
-                    laying.unit.transform());
+                    unit.transform());
         } finally {
-            Scattering.LAYING.remove();
+            Scattering.end();
         }
     }
 
@@ -137,16 +128,8 @@ public abstract class ScatteredMixin {
     private static int lostcitiesdevtool$part(LostCityTerrainFeature feature, BuildingInfo info, IBuildingPart part,
                                               Transform transform, int ox, int oy, int oz,
                                               LostCityTerrainFeature.HardAirSetting air) {
-        GenContext ctx = Scattering.LAYING.get().unit.context(part);
-        if (ctx == null) {
-            return feature.generatePart(info, part, transform, ox, oy, oz, air);
-        }
-        GenContext.CURRENT.set(ctx);
-        try {
-            return feature.generatePart(info, part, transform, ox, oy, oz, air);
-        } finally {
-            GenContext.CURRENT.remove();
-        }
+        return GenContext.laying(Scattering.context(part),
+                () -> feature.generatePart(info, part, transform, ox, oy, oz, air));
     }
 
     // -- the columns under a unit (terrainfix: repeatslice) ---------------------------
@@ -158,9 +141,8 @@ public abstract class ScatteredMixin {
                     + "Lmcjty/lostcities/worldgen/lost/cityassets/CompiledPalette;"))
     private static CompiledPalette lostcitiesdevtool$supportPalette(LostCityTerrainFeature feature, BuildingInfo info,
                                                                     IBuildingPart part) {
-        Scattering.Laying laying = Scattering.LAYING.get();
-        laying.support = laying.unit.context(part);
-        return laying.support == null ? feature.computePalette(info, part) : laying.support.palette(part);
+        GenContext ctx = Scattering.supportContext(part);
+        return ctx == null ? feature.computePalette(info, part) : ctx.palette(part);
     }
 
     /** Lost Cities turns where a column stands and not its blocks. */
@@ -169,7 +151,7 @@ public abstract class ScatteredMixin {
                     + "get(C)Lnet/minecraft/world/level/block/state/BlockState;"))
     private static BlockState lostcitiesdevtool$supportBlock(CompiledPalette palette, char c) {
         BlockState s = palette.get(c);
-        GenContext ctx = Scattering.LAYING.get().support;
+        GenContext ctx = Scattering.support();
         return ctx == null || s == null ? s : ctx.turn(ctx.map(c, s));
     }
 
@@ -177,19 +159,14 @@ public abstract class ScatteredMixin {
             target = "Lmcjty/lostcities/worldgen/ChunkDriver;"
                     + "block(Lnet/minecraft/world/level/block/state/BlockState;)Lmcjty/lostcities/worldgen/ChunkDriver;"))
     private static ChunkDriver lostcitiesdevtool$supportPlace(ChunkDriver driver, BlockState state) {
-        GenContext ctx = Scattering.LAYING.get().support;
-        if (ctx == null || ctx.connections == VariantKeys.Connections.LOSTCITIES || state == null) {
-            return driver.block(state);
-        }
-        if (ctx.connections == VariantKeys.Connections.KEEP) {
-            // It moves up one, as a part is laid, and a column is laid downwards.
-            ((KeptDriver) driver).lostcitiesdevtool$addKept(state);
-            driver.decY();
-            return driver;
-        }
-        if (Settle.settles(state)) {
-            Settle.enqueue(ctx.level(), driver.getCurrentCopy());
-        }
-        return driver.block(state);
+        GenContext ctx = Scattering.support();
+        return ctx != null && state != null && ctx.place(driver, state) ? driver : driver.block(state);
+    }
+
+    /** The end of a column over nothing, where a skin has made it air. */
+    @Redirect(method = LAY, at = @At(value = "INVOKE",
+            target = "Lmcjty/lostcities/worldgen/ChunkDriver;getBlock()Lnet/minecraft/world/level/block/state/BlockState;"))
+    private static BlockState lostcitiesdevtool$supportGround(ChunkDriver driver) {
+        return Scattering.belowWorld(driver) ? Blocks.BEDROCK.defaultBlockState() : driver.getBlock();
     }
 }

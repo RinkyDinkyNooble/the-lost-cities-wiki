@@ -189,7 +189,9 @@ TARGETS_75 = [
      [("generatePart", "generatePart:(" + GP_ARGS + ")I", 2),
       ("computePalette", "computePalette:(", 1),
       ("CompiledPalette.get(C)", "CompiledPalette.get:(C)", 1),
-      ("ChunkDriver.block", "ChunkDriver.block:(", 1)]),
+      ("ChunkDriver.block", "ChunkDriver.block:(", 1),
+      # Before a column starts, and after each block of it.
+      ("ChunkDriver.getBlock", "ChunkDriver.getBlock:()", 2)]),
 
     ("mcjty.lostcities.worldgen.ChunkDriver", "updateAdjacent",
      "updateAdjacent (Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/Direction;"
@@ -201,7 +203,6 @@ TARGETS_75 = [
      "setBlock (Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V", []),
     ("mcjty.lostcities.worldgen.ChunkDriver", "getBlockSafe",
      "getBlockSafe (Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;", []),
-    ("mcjty.lostcities.worldgen.ChunkDriver", "incY", "incY ()V", []),
 ]
 
 

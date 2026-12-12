@@ -3,6 +3,7 @@ package com.rinkynooble.lostcitiesdevtool.variants;
 import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
 import com.rinkynooble.lostcitiesdevtool.mixin.ScatteredPlanAccessor;
 import com.rinkynooble.lostcitiesdevtool.platform.Config;
+import mcjty.lostcities.worldgen.ChunkDriver;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.gen.Scattered;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
@@ -10,6 +11,7 @@ import mcjty.lostcities.worldgen.lost.Transform;
 import mcjty.lostcities.worldgen.lost.cityassets.Building;
 import mcjty.lostcities.worldgen.lost.cityassets.IBuildingPart;
 import mcjty.lostcities.worldgen.lost.cityassets.MultiBuilding;
+import mcjty.lostcities.worldgen.lost.cityassets.ScatteredBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.data.ScatteredReference;
 import mcjty.lostcities.worldgen.lost.regassets.data.ScatteredSettings;
 
@@ -20,8 +22,7 @@ import java.util.List;
  * Rotations, skins and connections on scattered units: buildings Lost Cities stands
  * outside its cities, one to an area.
  *
- * <p>Each key is read from the scattered file, and where that does not write it, from
- * the multibuilding or building the file places, as in a city. City styles' skin rules,
+ * <p>Which file's key counts is {@link VariantKeys.Keys}'s to say, as in a city. City styles' skin rules,
  * groups and selection modes do not reach a scattered unit.
  *
  * <p>Lost Cities plans a unit with a {@link Transform} and honours it everywhere after:
@@ -58,13 +59,19 @@ public final class Scattering {
         PLACING.set(new Placing(Variants.qualify(reference.getName()), reference.isNearHighway()));
     }
 
-    /** Roll a multibuilding's turn, before its footprint is read. A unit beside a highway gets none. */
+    /**
+     * Roll a multibuilding's turn, before its footprint is read. A unit beside a highway gets
+     * none. Rolled by the area and not by the unit's corner, because the footprint decides
+     * where the corner can be.
+     */
     public static int roll(MultiBuilding mb, long seed, int ax, int az) {
         Placing p = PLACING.get();
         if (p == null || p.highway || !Config.variants()) {
             return 0;
         }
-        p.quarters = turn(VariantData.scattered(p.scattered), VariantData.multi(mb.getId().toString()), seed, ax, az);
+        // By its own name: a file that asks for a turned copy, x.r90, gets that turn and not x's roll on top.
+        p.quarters = VariantKeys.Keys.of(VariantData.scattered(p.scattered), VariantData.multi(mb.getId().toString()),
+                VariantKeys.Asset.NONE).rotations().pick(VariantKeys.roll(seed, Variants.UNIT_ROT, ax, az));
         return p.quarters;
     }
 
@@ -73,20 +80,6 @@ public final class Scattering {
         Placing p = PLACING.get();
         PLACING.remove();
         return Variants.transform(p == null ? 0 : p.quarters);
-    }
-
-    /**
-     * Quarter turns for the unit of one area. Rolled by the area and not by the unit's
-     * corner, because a multibuilding's footprint decides where its corner can be.
-     */
-    private static int turn(VariantKeys.Scattered unit, @Nullable VariantKeys.Asset asset, long seed, int ax, int az) {
-        VariantKeys.Rotations r = rotations(unit, asset);
-        return r.turns() ? r.pick(VariantKeys.unit(VariantKeys.mix(seed, Variants.UNIT_ROT, ax, az))) : 0;
-    }
-
-    private static VariantKeys.Rotations rotations(VariantKeys.Scattered unit, @Nullable VariantKeys.Asset asset) {
-        return unit.rotations() != null ? unit.rotations()
-                : asset != null ? asset.rotations() : VariantKeys.Rotations.NONE;
     }
 
     // ------------------------------------------------------------------ one chunk of a unit
@@ -109,85 +102,141 @@ public final class Scattering {
         }
     }
 
-    /** The unit whose blocks are being laid on this thread, and what its support columns are laid with. */
-    public static final class Laying {
-        public final Unit unit;
+    /** A unit's chunk being laid on this thread, and what its support columns are laid with. */
+    private static final class Laying {
+        private final Unit unit;
         @Nullable
-        public GenContext support;
+        private GenContext support;
 
         private Laying(Unit unit) {
             this.unit = unit;
         }
     }
 
-    public static final ThreadLocal<Laying> LAYING = new ThreadLocal<>();
-
+    /** The plan looked up for the chunk this thread is on. */
+    private static final ThreadLocal<ScatteredPlanAccessor> PLAN = new ThreadLocal<>();
+    private static final ThreadLocal<Laying> LAYING = new ThreadLocal<>();
     /** Set where {@link #at} asks which unit stands on a chunk, so it is named and not laid. */
     private static final ThreadLocal<Unit[]> ASKING = new ThreadLocal<>();
 
+    /** Lost Cities has looked up the plan of a chunk's area, which may hold no unit, or none on this chunk. */
+    public static void planned(Object plan) {
+        PLAN.set((ScatteredPlanAccessor) plan);
+    }
+
     /**
-     * A chunk of a planned unit is about to be laid.
+     * A chunk of the planned unit is about to be laid. {@link #end} follows where this gives a unit.
      *
-     * @return what to lay it with, or null where it was only asked about
+     * @return how to lay it, or null where it was only asked about
      */
     @Nullable
-    public static Laying laying(Object plan, BuildingInfo info, Building building, ScatteredSettings settings) {
-        Unit unit = unit((ScatteredPlanAccessor) plan, info, building, settings.getAreasize());
+    public static Unit begin(BuildingInfo info, Building building, ScatteredSettings settings) {
+        Unit unit = unit(PLAN.get(), info, building, settings.getAreasize());
         Unit[] asked = ASKING.get();
         if (asked != null) {
             asked[0] = unit;
             return null;
         }
-        return new Laying(unit);
+        LAYING.set(new Laying(unit));
+        return unit;
+    }
+
+    public static void end() {
+        LAYING.remove();
+    }
+
+    /** What a part of the unit being laid is laid with, or null where Lost Cities lays it alone. */
+    @Nullable
+    public static GenContext context(IBuildingPart part) {
+        return LAYING.get().unit.context(part);
+    }
+
+    /** As {@link #context}, for the part whose lowest slice the columns under the unit repeat. */
+    @Nullable
+    public static GenContext supportContext(IBuildingPart part) {
+        Laying laying = LAYING.get();
+        laying.support = laying.unit.context(part);
+        return laying.support;
+    }
+
+    /** What the columns being laid are laid with, or null where Lost Cities lays them alone. */
+    @Nullable
+    public static GenContext support() {
+        return LAYING.get().support;
+    }
+
+    /**
+     * Whether a column has reached the bottom of the world without meeting ground. Lost
+     * Cities stops there only because the block it just placed is not air, which a skin can
+     * make it, and it would then read outside the chunk and lose it.
+     */
+    public static boolean belowWorld(ChunkDriver driver) {
+        Laying laying = LAYING.get();
+        return laying.support != null
+                && driver.getY() < laying.unit.info.provider.getWorld().getMinBuildHeight();
     }
 
     private static Unit unit(ScatteredPlanAccessor plan, BuildingInfo info, Building building, int areasize) {
-        String scattered = plan.lostcitiesdevtool$scattered().getId().toString();
+        ScatteredBuilding file = plan.lostcitiesdevtool$scattered();
+        String scattered = file.getId().toString();
         String buildingId = building.getId().toString();
         MultiBuilding mb = plan.lostcitiesdevtool$multiBuilding();
-        String multiId = mb == null ? null : mb.getId().toString();
+        String multiId = mb == null ? null : Variants.multiId(mb);
         boolean highway = plan.lostcitiesdevtool$highwayHeight() != null;
-        Transform transform = plan.lostcitiesdevtool$transform();
+        int quarters = Variants.quarters(plan.lostcitiesdevtool$transform());
         int ox = plan.lostcitiesdevtool$tlChunkX();
         int oz = plan.lostcitiesdevtool$tlChunkZ();
         if (!Config.variants()) {
-            return new Unit(info, scattered, buildingId, multiId, highway, transform,
-                    new GenContext.Instance(Variants.quarters(transform), ox, oz, null, List.of(), true,
-                            List.of(), new String[0], null, false));
+            return new Unit(info, scattered, buildingId, multiId, highway, plan.lostcitiesdevtool$transform(),
+                    GenContext.Instance.plain(quarters, ox, oz));
+        }
+        // A file may name a turned copy, x.r90. Its grid is turned already and its parts are not.
+        Variants.Turned copy = Variants.turnedOf(mb);
+        if (copy != null) {
+            quarters = (quarters + copy.quarters()) % 4;
         }
         long seed = info.provider.getSeed();
-        VariantKeys.Scattered keys = VariantData.scattered(scattered);
-        VariantKeys.Asset ba = VariantData.building(buildingId);
-        VariantKeys.Asset ma = multiId == null ? null : VariantData.multi(multiId);
+        VariantKeys.Scattered own = VariantData.scattered(scattered);
+        VariantKeys.Asset multi = multiId == null ? null : VariantData.multi(multiId);
+        VariantKeys.Keys keys = VariantKeys.Keys.of(own, multi, VariantData.building(buildingId));
         if (mb == null && !highway) {
-            // A single building is drawn after its spot, so its turn joins the plan here.
-            // One chunk has no footprint to turn.
-            transform = Variants.transform(turn(keys, ba, seed,
+            // A single building is drawn after its spot, so its turn joins the plan here: one
+            // chunk has no footprint to turn. The area is counted as generateScattered counts it.
+            quarters = keys.rotations().pick(VariantKeys.roll(seed, Variants.UNIT_ROT,
                     (info.coord.chunkX() + 2000000) / areasize, (info.coord.chunkZ() + 2000000) / areasize));
         }
-        int quarters = Variants.quarters(transform);
+        // A unit Lost Cities turned to its road is turned whole where any file of it has a key on,
+        // asked of the unit and not of this chunk, so its chunks and floors are all turned alike.
+        // With none it is left exactly as Lost Cities has it: stairs and doors.
+        boolean whole = quarters != 0 && (!highway || copy != null || own.lays() || multi != null && multi.lays()
+                || buildingsLay(mb, buildingId)
+                || file.getSupportpart() != null && VariantData.part(Variants.qualify(file.getSupportpart())).lays());
+        VariantKeys.Worn worn = VariantKeys.wear(VariantKeys.roll(seed, Variants.UNIT_SKIN, ox, oz), keys.skins());
+        return new Unit(info, scattered, buildingId, multiId, highway, Variants.transform(quarters),
+                GenContext.Instance.of(quarters, whole, ox, oz, keys, worn, List.of(), new String[0]));
+    }
 
-        boolean skinned = keys.skins() == null || !keys.skins().isEmpty();
-        VariantKeys.Worn worn = skinned
-                ? VariantKeys.wear(VariantKeys.unit(VariantKeys.mix(seed, Variants.UNIT_SKIN, ox, oz)),
-                        List.of(keys.skins() == null ? List.of() : keys.skins(), GenContext.skins(ma), GenContext.skins(ba)))
-                : new VariantKeys.Worn(null, List.of());
-        VariantKeys.Connections conn = keys.connections() != null ? keys.connections()
-                : GenContext.connections(ma, ba);
-        // Where Lost Cities turned the unit to its road, any key of ours has it turned whole
-        // and not only its stairs and doors. With none it is left exactly as Lost Cities has it.
-        boolean declares = quarters != 0 && (!highway || !worn.layers().isEmpty()
-                        || rotations(keys, mb == null ? ba : ma).turns())
-                || worn.layers().stream().anyMatch(s -> !s.isBase())
-                || (conn != null && conn != VariantKeys.Connections.LOSTCITIES);
-        return new Unit(info, scattered, buildingId, multiId, highway, transform,
-                new GenContext.Instance(quarters, ox, oz, worn.name(), worn.layers(), skinned,
-                        List.of(), new String[0], conn, declares));
+    private static boolean buildingsLay(@Nullable MultiBuilding mb, String building) {
+        if (mb == null) {
+            return VariantData.lays(building);
+        }
+        for (int x = 0; x < mb.getDimX(); x++) {
+            for (int z = 0; z < mb.getDimZ(); z++) {
+                if (VariantData.lays(Variants.qualify(mb.getBuilding(x, z)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
      * The scattered unit Lost Cities stands on a chunk, or null. Asked through the same
-     * call that lays one, so the answer is what generated or will.
+     * call that lays one, so the answer is what generated or will. Whether a chunk can hold
+     * one is asked as LostCityTerrainFeature asks it.
+     *
+     * <p>Scripts of other mods call this, so its name, its arguments and what {@link Unit}
+     * gives are kept.
      */
     @Nullable
     public static Unit at(IDimensionInfo provider, BuildingInfo info) {

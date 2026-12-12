@@ -1,21 +1,22 @@
 # Turning, Reskinning and Varying a Building
 
 Keys the DevTool reads from a pack's own Lost Cities files, so one building file covers
-all four turns and every colourway, and a city stops repeating one building.
+all four turns and every colourway, in a city and scattered outside one, and a city
+stops repeating one building.
 
 !!! note "This page documents the companion mod, not Lost Cities"
-    These keys are read by [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.4.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. The NeoForge files do not read them. Every number here was measured on Lost Cities 7.5.6. Lost Cities has none of these keys. Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
+    These keys are read by [The Lost Cities - DevTool](https://www.curseforge.com/minecraft/mc-mods/the-lost-cities-devtool) **3.5.0-7.5** only, the file for Lost Cities 7.5.1 to 7.5.6 on Minecraft 1.20.1 with Forge. The NeoForge files do not read them. Every number here was measured on Lost Cities 7.5.6. Lost Cities has none of these keys. Nothing here is a claim about Lost Cities' behaviour, so it carries no verification chips: it describes a tool this wiki ships.
 
 ## Everything at a glance
 
 | Key | On | Values | Does |
 |---|---|---|---|
-| `rotations` | building, multibuilding | `[0, 90, 180, 270]`, or `{"0": 2, "90": 1}` | Each placed copy takes one of the listed turns |
-| `skins` | building, multibuilding, part | a list of `{name, factor, palette, map, keep, commands, final}` | Each placed copy wears one named look |
+| `rotations` | building, multibuilding, scattered | `[0, 90, 180, 270]`, or `{"0": 2, "90": 1}` | Each placed copy takes one of the listed turns |
+| `skins` | building, multibuilding, part, scattered | a list of `{name, factor, palette, map, keep, commands, final}` | Each placed copy wears one named look |
 | `skinmode` | part | `"instance"` (default), `"own"` | `own`: the part rolls its own skin whatever its building wears |
 | `skinrules` | city style | a list of rules | Swap blocks, states, tags or characters for chosen buildings, floors or biomes |
 | `skinrules` | building | `true` (default), `false` | `false`: no city rule touches this building |
-| `connections` | building, part | `"lostcities"` (default), `"keep"`, `"settle"` | How panes, bars, fences, walls and stairs take their shape |
+| `connections` | building, multibuilding, part, scattered | `"lostcities"` (default), `"keep"`, `"settle"` | How panes, bars, fences, walls and stairs take their shape |
 | `group` | building, multibuilding | a name | Several files count as one for `norepeat`, `deck` and the census |
 | `selection` | city style | `"default"`, `"norepeat"` | `norepeat`: no two side-by-side one-chunk buildings of one group |
 | `multiselection` | city style | `"default"`, `"deck"` | `deck`: no area draws one multibuilding twice while the list has others |
@@ -38,6 +39,8 @@ all four turns and every colourway, and a city stops repeating one building.
 | A value the DevTool cannot read | That key, or that entry of its list, is left out, and `/lcdev findings` names the file and what is wrong. Nothing is thrown |
 
 A pack that writes none of these keys generates exactly as it does without the DevTool.
+Restart the server after changing `variants`: what Lost Cities has already planned keeps
+the turn it was planned with.
 
 ## Words on this page
 
@@ -86,7 +89,7 @@ blocks in every turned chunk.
 | What | Not turned |
 |---|---|
 | Streets, fronts, building stairs, bridges | As Lost Cities has them, so a front still faces the street |
-| Scattered units | Their own `rotatable` is unchanged. `rotations` is read for city buildings only |
+| A scattered unit beside a highway | It keeps facing the road. See [Scattered units](#scattered-units) |
 | In a command | `^ ^ ^`, absolute coordinates, and anything a mod's command reads in its own grammar |
 
 A command block in a building turned 90:
@@ -102,7 +105,7 @@ others take the turned state's value, and only the properties written are writte
 
 A turned multibuilding is laid as a Lost Cities multibuilding named `<id>.r90`,
 `<id>.r180` or `<id>.r270`. Those names are taken: a real asset named `x.r90` is
-shadowed. `census`, `verify` and `look` report it under its written id.
+shadowed where the pack also has an `x`. `census`, `verify` and `look` report it under its written id.
 
 ### A part smaller than a chunk
 
@@ -150,6 +153,49 @@ Each step lays over the one before.
 | 1. Palettes | City style's style, building, the copy's skin palette (multibuilding's, then building's), part, part's skin palette |
 | 2. Block maps | Multibuilding's skin, building's skin, part's skin |
 | 3. City rules | The first `skinrules` entry that matches, unless the worn skin says `final` or the building says `"skinrules": false` |
+
+## Scattered units
+
+A [scattered building](../reference/scattered.md) reads `rotations`, `skins` and
+`connections` from the building or multibuilding it places, so a file used in a city and
+scattered outside it needs no second copy. The scattered file can set the same three keys
+for itself.
+
+```json
+{
+  "buildings": ["mypack:watchtower"],
+  "terrainheight": "highest",
+  "terrainfix": "repeatslice",
+  "rotations": [0, 180],
+  "skins": []
+}
+```
+
+| On the scattered file | The unit |
+|---|---|
+| A key absent | Takes it from the multibuilding or building, as in a city |
+| `rotations`, with any turn but 0 | Takes one of these turns, whatever the building lists |
+| `"rotations": [0]` or `[]` | Is never turned |
+| `skins`, with entries | Wears one of these. The building's and the parts' entries of the same name are laid with it |
+| `"skins": []` | Wears none, its parts' own included |
+| `connections` | Uses this value over the building's. A part's own still wins |
+| `group`, `selection`, `multiselection`, `skinrules`, `skinmode` | Nothing changes, and the load check says so. City rules do not reach a scattered unit |
+
+| What | How it turns |
+|---|---|
+| A single building | On its one chunk |
+| A multibuilding | Its whole grid. The spot is drawn and the ground tested for the turned size, so one that is not square can stand elsewhere in its area than it would unturned |
+| The columns under it (`"terrainfix": "repeatslice"`) | With it, and in its skin |
+| A unit listed `nearhighway` | Not by `rotations`: it faces its road. `skins` and `connections` still apply |
+| A unit Lost Cities turned to its road (`"rotatable": true`) | Every block of every chunk and floor, where any file of the unit (scattered, multibuilding, building or part) has one of these keys. With none of them, as Lost Cities has it: stairs and doors |
+
+`nearhighway` is on the world style's list entry and not on the scattered file, so one
+file listed twice, once with it and once without, turns only where the second entry places
+it. `rotatable` alone turns nothing away from a highway.
+
+Measured: a unit with none of these keys stands on the same spot with the same blocks
+whether `variants` is on or off. `/lcdev look` over a unit names its scattered file, its
+building, its turn and its skin.
 
 ## City rules: `skinrules`
 
@@ -224,7 +270,7 @@ chunk's edge is joined against stone or air, and the next chunk never fixes it.
 | `"settle"` | Panes, iron bars, fences, walls and stairs, and blocks tagged `settle`, are worked out again by the game's own shape update once the chunk and its four side neighbours are loaded. Measured: every east-edge pane joined exactly when the next chunk has a solid block there, against about half without it |
 
 On a building it applies to every part; a part's own `connections` wins over its
-building's. The `settle` queue is kept in the chunk's saved data, so a pre-generated
+building's, and a building's over its multibuilding's. The `settle` queue is kept in the chunk's saved data, so a pre-generated
 world settles when it is next loaded, and a waiting chunk costs nothing until it loads.
 
 ## The block tags
@@ -256,8 +302,11 @@ on any multibuilding and any building palette, are on
 | Finding | Level | Why it matters |
 |---|---|---|
 | A multibuilding wider or deeper than the world style's `multisettings.areasize`, counting its turned size where it turns | error | Lost Cities throws while planning the area it is drawn in |
-| A part smaller than 16 by 16 in a building that turns | warning | It moves across the chunk as well as turning |
+| A part smaller than 16 by 16 in a building that turns, in a city or scattered | warning | It moves across the chunk as well as turning |
 | A DevTool key with a value it cannot read | warning | That key or entry is left out |
+| A skin's `palette` that no pack has | warning | The skin is laid without it |
+| `rotations` on a scattered file every world style lists as `nearhighway`, without `rotatable` | warning | A unit beside a highway keeps facing the road, so it is never read |
+| `group`, `selection`, `multiselection`, `skinrules` or `skinmode` on a scattered file | warning | Nothing reads it there |
 
 ## Known gaps
 
@@ -272,5 +321,5 @@ on any multibuilding and any building palette, are on
 
 - [The DevTool Commands](lcdev.md), for `census` and the config's repairs
 - [Building From a Console or a Script](scripting.md), for `verify`, `look` and `findings`
-- [Building Reference](../reference/building.md), [Multi-Building Reference](../reference/multibuilding.md), [Building Part Reference](../reference/part.md) and [City Style Reference](../reference/citystyle.md), for Lost Cities' own keys
+- [Building Reference](../reference/building.md), [Multi-Building Reference](../reference/multibuilding.md), [Building Part Reference](../reference/part.md), [Scattered Building Reference](../reference/scattered.md) and [City Style Reference](../reference/citystyle.md), for Lost Cities' own keys
 - [Palette: rotation and the `lostcities:rotatable` tag](../reference/palette.md#rotation-and-the-lostcitiesrotatable-tag), for what Lost Cities turns by itself

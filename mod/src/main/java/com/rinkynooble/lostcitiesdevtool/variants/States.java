@@ -116,7 +116,6 @@ public final class States {
         }).orElse(null);
     }
 
-    /** The properties a state string names, by name. */
     /**
      * The properties a state string names, by name, in the order it writes them.
      *

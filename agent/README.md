@@ -579,10 +579,12 @@ uninstall                                      after a stop, when done
 ## What changed, build by build
 
 A dev build is the number after `dev` in the jar's name. The release is
-`3.4.0-7.5`.
+`3.5.0-7.5`.
 
 | Build | Changed for a caller |
 |---|---|
+| 3.5.0-7.5 | `rotations`, `skins` and `connections` apply where a scattered file places a building or multibuilding, and a scattered file can set the same three itself. `[0]` and `[]` switch the building's off. Two new findings name a key nothing reads on a scattered file |
+| | `look` names scattered units in `chunkPlans`: `scattered` is `true`, `id` is the scattered file, `building` and `multibuilding` what it places, `nearhighway` whether it stands by a road, with `rotation` and `skin` as for a city building |
 | 3.4.0-7.5 | A turned multibuilding keeps its turn and skin in chunks planned while the server started, and `census` names it by its own id. A block whose own `rotate()` does nothing is turned by its `facing`, `axis`, `rotation` and side names, and the load no longer warns about it |
 | | `census [radius] [centre=x,z] [cells]`: each group's chunks, instances, share, turns and skins, and how often side-by-side chunks hold the same group. `cells` lists every chunk's building, turn and skin |
 | | `verify` samples carry `rotation` and `skin`; a turned multibuilding is listed under the one it was turned from. `look` over a generated city gives `chunkPlans` |

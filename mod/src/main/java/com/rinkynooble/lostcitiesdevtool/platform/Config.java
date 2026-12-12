@@ -277,7 +277,9 @@ public class Config {
                         "in cities and, for the first three, on scattered buildings.",
                         "",
                         "Off, every one of those keys is ignored, as Lost Cities ignores",
-                        "them, and a pack generates as it would without the DevTool.")
+                        "them, and a pack generates as it would without the DevTool.",
+                        "Restart the server after changing it: what is already planned keeps",
+                        "the turn it was planned with.")
                 .define("variants", true);
         builder.pop();
 

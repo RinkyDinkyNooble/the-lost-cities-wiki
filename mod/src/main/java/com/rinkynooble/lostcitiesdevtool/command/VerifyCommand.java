@@ -395,12 +395,7 @@ public final class VerifyCommand {
         o.addProperty("cellars", info.getNumCellars());
         o.addProperty("groundY", info.getCityGroundLevel());
         // Which way it faces and which skin it wears, as the DevTool's keys chose.
-        com.rinkynooble.lostcitiesdevtool.variants.GenContext.Instance inst =
-                com.rinkynooble.lostcitiesdevtool.variants.GenContext.instance(info);
-        o.addProperty("rotation", inst.quarters() * 90);
-        if (inst.skin() != null) {
-            o.addProperty("skin", inst.skin());
-        }
+        ChunkPlans.laid(o, com.rinkynooble.lostcitiesdevtool.variants.GenContext.instance(info));
         JsonArray parts = new JsonArray();
         for (int i = -info.getNumCellars(); i <= info.getNumFloors(); i++) {
             BuildingPart part = info.getFloor(i);

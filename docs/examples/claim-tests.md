@@ -478,8 +478,34 @@ failed chunks.
 
 That covers placement, `terrainheight: average` and `terrainfix: clear`. The other
 `terrainheight` and `terrainfix` values, `nearhighway`, `allowvoid`,
-`maxheightdiff` as a filter, and `rotatable` being inert are still only read from
-the code.
+`maxheightdiff` as a filter, and `rotatable` being inert in 7.4.12 are still only read
+from the code. SCT-2 runs some of them on 7.5.6.
+
+#### SCT-2 From 7.5.1, `rotatable` turns a structure to its highway and nowhere else { #sct-2 }
+
+**Game test** on 7.5.6, with the DevTool's own keys switched off
+(`variants = false`), so what is read back is Lost Cities alone. Fixture and checks:
+`mod/tools/check-scattered-variants.py`.
+
+One structure carries `"rotatable": true`, a stair and a glazed terracotta, both written
+facing north, each at a cell that tells the four turns apart.
+
+| Listed | Found |
+|---|---|
+| In a world with no highway, 5 placed | All as written |
+| With `nearhighway`, in a world with highways, 6 placed over two structures | Standing at turns 0, 90, 180 and 270. At each, the stair's cell and its facing had turned, and the terracotta's cell had turned while its facing stayed north |
+| With `nearhighway` and no `rotatable`, 4 placed | All as written |
+
+The same run used `terrainheight: highest`, `terrainfix: repeatslice` and a
+`supportpart`: the columns stood under the turned cell of the support part, their blocks
+facing as written.
+
+**Code review** for the side and the height. `Scattered.findHighwayPlacements` tries one
+transform without `rotatable` and four with it, and `connectionDirection` maps each to the
+side that must hold a highway along its whole length: north unturned, then east, south and
+west. A tunnel is refused. The structure's lowest level is the highway's height plus
+`heightoffset`. The class file is the same in 7.5.1 to 7.5.6. 8.4.1 and 9.5.1 have both
+methods too, and 7.4.12 has neither.
 
 #### LW-1 Lost Cities adapts to terrain, it does not generate it { #lw-1 }
 

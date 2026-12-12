@@ -1,11 +1,17 @@
 package com.rinkynooble.lostcitiesdevtool.variants;
 
 import com.rinkynooble.lostcitiesdevtool.core.VariantKeys;
+import com.rinkynooble.lostcitiesdevtool.platform.Config;
+import it.unimi.dsi.fastutil.chars.Char2ObjectMap;
+import it.unimi.dsi.fastutil.chars.Char2ObjectOpenHashMap;
+import mcjty.lostcities.setup.CustomRegistries;
+import mcjty.lostcities.worldgen.ChunkDriver;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.CompiledPalette;
 import mcjty.lostcities.worldgen.lost.cityassets.IBuildingPart;
 import mcjty.lostcities.worldgen.lost.cityassets.Palette;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerChunkCache;
@@ -16,7 +22,10 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntSupplier;
 
 /**
  * What one building floor is generated with: which way it faces, the skins it
@@ -28,7 +37,31 @@ import java.util.List;
  */
 public final class GenContext {
 
-    public static final ThreadLocal<GenContext> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<GenContext> CURRENT = new ThreadLocal<>();
+
+    /** What the part being laid on this thread is laid with, or null where Lost Cities lays it alone. */
+    @Nullable
+    public static GenContext current() {
+        return CURRENT.get();
+    }
+
+    /** Lay a part in a context, or as Lost Cities does where it is null. */
+    public static int laying(@Nullable GenContext ctx, IntSupplier part) {
+        if (ctx == null) {
+            return part.getAsInt();
+        }
+        GenContext previous = CURRENT.get();
+        CURRENT.set(ctx);
+        try {
+            return part.getAsInt();
+        } finally {
+            if (previous == null) {
+                CURRENT.remove();
+            } else {
+                CURRENT.set(previous);
+            }
+        }
+    }
 
     /**
      * What every floor of one instance shares, worked out once per chunk.
@@ -42,24 +75,44 @@ public final class GenContext {
                            List<VariantKeys.Skin> layers, boolean partSkins,
                            List<Skins.Rule> rules, String[] targets,
                            @Nullable VariantKeys.Connections connections, boolean declares) {
+
+        /** An instance no key reaches. */
+        static Instance plain(int quarters, int originX, int originZ) {
+            return new Instance(quarters, originX, originZ, null, List.of(), true, List.of(), new String[0],
+                    null, false);
+        }
+
+        /**
+         * @param whole whether it is turned block by block, rather than not at all or as
+         *              Lost Cities turns a unit to its road
+         */
+        static Instance of(int quarters, boolean whole, int originX, int originZ, VariantKeys.Keys keys,
+                           VariantKeys.Worn worn, List<Skins.Rule> rules, String[] targets) {
+            boolean declares = whole || !rules.isEmpty() || worn.layers().stream().anyMatch(s -> !s.isBase())
+                    || (keys.connections() != null && keys.connections() != VariantKeys.Connections.LOSTCITIES);
+            return new Instance(quarters, originX, originZ, worn.name(), worn.layers(), keys.partSkins(),
+                    rules, targets, keys.connections(), declares);
+        }
     }
 
-    final BuildingInfo info;
-    final Instance instance;
-    final int floor;
+    private final BuildingInfo info;
+    private final Instance instance;
     @Nullable
-    final VariantKeys.Skin partSkin;
-    public final VariantKeys.Connections connections;
+    private final VariantKeys.Skin partSkin;
+    private final VariantKeys.Connections connections;
     private final List<Skins.Compiled> maps = new ArrayList<>();
     private final List<Integer> ruleIndex = new ArrayList<>();
     private final boolean commands;
     private final List<Skins.Compiled> commandMaps = new ArrayList<>();
+    // A part repeats a few dozen states over its thousands of cells, and neither answer
+    // depends on the cell. A context lives for one part, so these never go stale.
+    private final Map<BlockState, BlockState> turned = new IdentityHashMap<>();
+    private final Char2ObjectMap<Map<BlockState, BlockState>> mapped = new Char2ObjectOpenHashMap<>();
 
     private GenContext(BuildingInfo info, Instance instance, int floor,
                        @Nullable VariantKeys.Skin partSkin, VariantKeys.Connections connections) {
         this.info = info;
         this.instance = instance;
-        this.floor = floor;
         this.partSkin = partSkin;
         this.connections = connections;
         List<VariantKeys.Skin> worn = new ArrayList<>(instance.layers);
@@ -92,13 +145,16 @@ public final class GenContext {
     }
 
     /**
-     * The context for one floor, or null where nothing the DevTool reads applies to
-     * it.
+     * The context for one floor of a city building, or null where nothing the DevTool
+     * reads applies to it.
      *
      * @param height the y the floor is laid at
      */
     @Nullable
     public static GenContext of(BuildingInfo info, IBuildingPart part, int height) {
+        if (!Config.variants()) {
+            return null;
+        }
         return of(info, instance(info), part, Math.floorDiv(height - info.getCityGroundLevel(), 6));
     }
 
@@ -111,23 +167,13 @@ public final class GenContext {
     static GenContext of(BuildingInfo info, Instance inst, IBuildingPart part, int floor) {
         String partId = Variants.qualify(part.getName());
         VariantKeys.Asset pa = VariantData.part(partId);
-        VariantKeys.Skin partSkin = null;
-        VariantKeys.Connections conn = inst.connections;
-        if (pa != null) {
-            if (!pa.skins().isEmpty() && inst.partSkins) {
-                partSkin = partSkin(info, inst, pa, partId);
-            }
-            if (pa.connections() != null) {
-                conn = pa.connections();
-            }
-        }
+        VariantKeys.Skin partSkin = inst.partSkins && !pa.skins().isEmpty() ? partSkin(info, inst, pa, partId) : null;
+        VariantKeys.Connections conn = pa.connections() != null ? pa.connections() : inst.connections;
         if (conn == null) {
             conn = VariantKeys.Connections.LOSTCITIES;
         }
         boolean wears = partSkin != null && !partSkin.isBase();
-        if (!inst.declares && !wears && conn == VariantKeys.Connections.LOSTCITIES
-                // A unit Lost Cities turned itself: its part's base look turns whole, as its others do.
-                && (inst.quarters == 0 || partSkin == null)) {
+        if (!inst.declares && !wears && conn == VariantKeys.Connections.LOSTCITIES) {
             return null;
         }
         return new GenContext(info, inst, floor, partSkin, conn);
@@ -141,12 +187,12 @@ public final class GenContext {
      * same on every floor it fills.
      */
     @Nullable
-    public static VariantKeys.Skin partSkin(BuildingInfo info, Instance inst, VariantKeys.Asset pa, String partId) {
+    private static VariantKeys.Skin partSkin(BuildingInfo info, Instance inst, VariantKeys.Asset pa, String partId) {
         if (inst.skin != null && !pa.ownSkin()) {
             return pa.skin(inst.skin);
         }
-        return VariantKeys.pickSkin(pa.skins(), VariantKeys.unit(VariantKeys.mix(info.provider.getSeed(),
-                Variants.PART_SKIN, inst.originX, inst.originZ, VariantKeys.name(partId))));
+        return VariantKeys.pickSkin(pa.skins(), VariantKeys.roll(info.provider.getSeed(),
+                Variants.PART_SKIN, inst.originX, inst.originZ, VariantKeys.name(partId)));
     }
 
     /** The instance view of a chunk, cached on its plan. */
@@ -169,19 +215,19 @@ public final class GenContext {
             ox -= info.multiBuildingPos.x();
             oz -= info.multiBuildingPos.z();
         }
-        if (!com.rinkynooble.lostcitiesdevtool.platform.Config.variants()) {
+        if (!Config.variants()) {
             // Switched off: as Lost Cities has it, and what census, look and verify then report.
-            return new Instance(0, ox, oz, null, List.of(), true, List.of(), new String[0], null, false);
+            return Instance.plain(0, ox, oz);
         }
         int quarters = Variants.quarters(info);
         String buildingId = info.buildingType == null ? "" : info.buildingType.getId().toString();
         VariantKeys.Asset ba = VariantData.building(buildingId);
         VariantKeys.Asset ma = info.multiBuilding == null ? null : VariantData.multi(Variants.multiId(info.multiBuilding));
 
-        VariantKeys.Worn worn = VariantKeys.wear(VariantKeys.unit(VariantKeys.mix(seed, Variants.SKIN, ox, oz)),
-                List.of(skins(ma), skins(ba)));
+        VariantKeys.Keys keys = VariantKeys.Keys.of(VariantKeys.Scattered.NONE, ma, ba);
+        VariantKeys.Worn worn = VariantKeys.wear(VariantKeys.roll(seed, Variants.SKIN, ox, oz), keys.skins());
 
-        boolean rulesOn = (ba == null || ba.skinRules()) && (ma == null || ma.skinRules())
+        boolean rulesOn = ba.skinRules() && (ma == null || ma.skinRules())
                 && worn.layers().stream().noneMatch(VariantKeys.Skin::fin);
         List<Skins.Rule> rules = List.of();
         String[] targets = new String[0];
@@ -205,27 +251,13 @@ public final class GenContext {
                         continue;
                     }
                     kept.add(r);
-                    chosen.add(r.target(VariantKeys.unit(VariantKeys.mix(seed, Variants.RULE, ox, oz, i))));
+                    chosen.add(r.target(VariantKeys.roll(seed, Variants.RULE, ox, oz, i)));
                 }
                 rules = List.copyOf(kept);
                 targets = chosen.toArray(new String[0]);
             }
         }
-        VariantKeys.Connections conn = connections(ma, ba);
-        boolean declares = quarters != 0 || worn.layers().stream().anyMatch(s -> !s.isBase()) || !rules.isEmpty()
-                || (conn != null && conn != VariantKeys.Connections.LOSTCITIES);
-        return new Instance(quarters, ox, oz, worn.name(), worn.layers(), true, rules, targets, conn, declares);
-    }
-
-    static List<VariantKeys.Skin> skins(@Nullable VariantKeys.Asset a) {
-        return a == null ? List.of() : a.skins();
-    }
-
-    /** A building's `connections`, else its multibuilding's, else null. */
-    @Nullable
-    static VariantKeys.Connections connections(@Nullable VariantKeys.Asset multi, @Nullable VariantKeys.Asset building) {
-        return building != null && building.connections() != null ? building.connections()
-                : multi != null ? multi.connections() : null;
+        return Instance.of(quarters, quarters != 0, ox, oz, keys, worn, rules, targets);
     }
 
     /**
@@ -267,21 +299,35 @@ public final class GenContext {
         if (s == null || s.palette() == null) {
             return p;
         }
-        Palette pal = AssetRegistries.PALETTES.get(info.provider.getWorld(), s.palette());
-        if (pal == null) {
+        ResourceLocation id = ResourceLocation.tryParse(Variants.qualify(s.palette()));
+        if (id == null || !Variants.declared(info.provider.getWorld(), CustomRegistries.PALETTE_REGISTRY_KEY, id)) {
             Variants.warnOnce("palette:" + s.palette(), "DevTool skin '" + s.name()
                     + "' names palette '" + s.palette() + "', which Lost Cities does not have");
             return p;
         }
-        return new CompiledPalette(p, pal);
+        return new CompiledPalette(p, AssetRegistries.PALETTES.get(info.provider.getWorld(), id));
     }
 
     /** The state a palette character becomes: skin maps, then the first city rule that matches. */
     @Nullable
     public BlockState map(char c, @Nullable BlockState s) {
-        if (s == null) {
-            return null;
+        if (s == null || (maps.isEmpty() && ruleIndex.isEmpty())) {
+            return s;
         }
+        Map<BlockState, BlockState> known = mapped.get(c);
+        if (known == null) {
+            known = new IdentityHashMap<>();
+            mapped.put(c, known);
+        }
+        BlockState to = known.get(s);
+        if (to == null) {
+            to = replaced(c, s);
+            known.put(s, to);
+        }
+        return to;
+    }
+
+    private BlockState replaced(char c, BlockState s) {
         for (Skins.Compiled m : maps) {
             s = m.apply(c, s);
         }
@@ -296,7 +342,30 @@ public final class GenContext {
 
     /** A placed state, turned. Every block through the game's own rotate, not only Lost Cities' tag. */
     public BlockState turn(BlockState s) {
-        return States.turn(s, instance.quarters);
+        BlockState to = turned.get(s);
+        if (to == null) {
+            to = States.turn(s, instance.quarters);
+            turned.put(s, to);
+        }
+        return to;
+    }
+
+    /**
+     * Place a state by this context's `connections`, at the driver's position and without
+     * moving it.
+     *
+     * @return whether it is placed. Otherwise Lost Cities' own call places it, and it is
+     *         queued first where it settles
+     */
+    public boolean place(ChunkDriver driver, BlockState state) {
+        if (connections == VariantKeys.Connections.KEEP) {
+            ((KeptDriver) driver).lostcitiesdevtool$keep(state);
+            return true;
+        }
+        if (connections == VariantKeys.Connections.SETTLE && Settle.settles(state)) {
+            Settle.enqueue(info.provider.getWorld().getLevel(), driver.getCurrentCopy());
+        }
+        return false;
     }
 
     /** A command block's command, its positions and states turned and its skin applied. */
@@ -312,9 +381,5 @@ public final class GenContext {
                     instance.quarters);
         }
         return cmd;
-    }
-
-    public ServerLevel level() {
-        return info.provider.getWorld().getLevel();
     }
 }

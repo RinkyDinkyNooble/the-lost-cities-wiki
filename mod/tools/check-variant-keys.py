@@ -26,6 +26,8 @@ SOURCES = [
     os.path.join(SRC, "com", "rinkynooble", "lostcitiesdevtool", "core",
                  "VariantKeys.java"),
     os.path.join(SRC, "com", "rinkynooble", "lostcitiesdevtool", "core",
+                 "AssetText.java"),
+    os.path.join(SRC, "com", "rinkynooble", "lostcitiesdevtool", "core",
                  "CrossChecks.java"),
     os.path.join(SRC, "com", "rinkynooble", "lostcitiesdevtool", "core",
                  "Json.java"),

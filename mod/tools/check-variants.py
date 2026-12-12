@@ -33,7 +33,6 @@ blocks are then checked independently of it.
      generated afterwards from those plans, still lays mbx turned 90 and mby turned
      180, and the census names them by their own ids with their turns.
 """
-import atexit
 import gzip
 import io
 import json
@@ -46,7 +45,6 @@ import time
 
 sys.path.insert(0, "testrig")
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-from rcon import Rcon  # noqa: E402
 import rig  # noqa: E402
 from rig import fail, failures  # noqa: E402
 
@@ -56,9 +54,7 @@ CITY = "lostcities:lostcity"
 OVERWORLD = "minecraft:overworld"
 WORLD = os.path.join(SERVER, "world")
 LC_CONFIG = os.path.join(SERVER, "config", "lostcities")
-KEPT_LC = LC_CONFIG + ".kept"
 MOD_CONFIG = os.path.join(SERVER, "config", "lostcities_devtool-common.toml")
-KEPT_MOD = MOD_CONFIG + ".kept"
 NS = "vpack"
 PACK = "vpack"
 
@@ -277,29 +273,13 @@ def write_config(variants):
 
 def count(con, block, x1, z1, x2=None, z2=None, dim=CITY):
     """How many of `block` (a block predicate) stand in a column or box, LOW to HIGH."""
-    x2 = x1 if x2 is None else x2
-    z2 = z1 if z2 is None else z2
-    reply = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d filtered %s"
-                        % (dim, x1, LOW, z1, x2, HIGH, z2, DEST, LOW, DEST, block))
-    m = re.search(r"([0-9]+) block", reply)
-    return int(m.group(1)) if m else 0
+    return rig.count(con, dim, block, (x1, LOW, z1, x1 if x2 is None else x2, HIGH, z1 if z2 is None else z2),
+                     (DEST, LOW, DEST))
 
 
 def first_y(con, block, x, z):
-    """The lowest y of `block` in a column, by halving, or None."""
-    lo, hi = LOW, HIGH
-    if count(con, block, x, z) == 0:
-        return None
-    while lo < hi:
-        mid = (lo + hi) // 2
-        r = con.command("execute in %s run clone %d %d %d %d %d %d %d %d %d filtered %s"
-                        % (CITY, x, lo, z, x, mid, z, DEST, lo, DEST, block))
-        m = re.search(r"([0-9]+) block", r)
-        if m and int(m.group(1)) > 0:
-            hi = mid
-        else:
-            lo = mid + 1
-    return lo
+    """The lowest y of `block` in a column, or None."""
+    return rig.lowest(con, CITY, block, x, z, LOW, HIGH, (DEST, LOW, DEST))
 
 
 def census(con):
@@ -352,12 +332,8 @@ def overworld(con):
     con.command("execute in %s run forceload add %d %d %d %d" % (OVERWORLD, DEST, DEST, DEST + 31, DEST + 31))
     con.command("execute in %s run forceload add %d %d %d %d"
                 % (OVERWORLD, xs[0] * 16, zs[0] * 16, xs[-1] * 16 + 15, zs[-1] * 16 + 15))
-    deadline = time.time() + 300
-    while time.time() < deadline:
-        if count(con, "minecraft:white_concrete", xs[-1] * 16 + 8, zs[-1] * 16 + 8, dim=OVERWORLD) > 0 and \
-                count(con, "minecraft:white_concrete", xs[0] * 16 + 8, zs[0] * 16 + 8, dim=OVERWORLD) > 0:
-            break
-        time.sleep(5)
+    rig.await_loaded(con, OVERWORLD, DEST, DEST, DEST + 31, DEST + 31)
+    rig.await_loaded(con, OVERWORLD, xs[0] * 16, zs[0] * 16, xs[-1] * 16 + 15, zs[-1] * 16 + 15, timeout=300)
     grid, corners, mby = {}, {}, []
     for cx in xs:
         for cz in zs:
@@ -376,48 +352,35 @@ def generate(variants):
     """Boot over a fresh world, wait for the square, and read every chunk's building."""
     install()
     write_config(variants)
-    proc, log = rig.boot()
-    try:
-        with Rcon(port=25575, password="lcwiki") as con:
-            n = SQUARE[-1] * 16 + 15
-            con.command("execute in %s run forceload add 0 0 %d %d" % (CITY, n, n))
-            # One chunk past the square on every side, so the edge chunks' neighbours exist.
-            con.command("execute in %s run forceload add -16 -16 %d %d" % (CITY, n + 16, n + 16))
-            con.command("execute in %s run forceload add %d %d %d %d" % (CITY, DEST, DEST, DEST + 31, DEST + 31))
-            deadline = time.time() + 300
-            while time.time() < deadline:
-                if count(con, "minecraft:white_concrete", n - 8, n - 8) > 0 and \
-                        count(con, "minecraft:white_concrete", 8, 8) > 0:
-                    break
-                time.sleep(5)
-            time.sleep(10)   # the settle queue runs on server ticks after the chunks are full
-            plan = census(con)
-            grid = {}
-            for cx in SQUARE:
-                for cz in SQUARE:
-                    grid[(cx, cz)] = which(con, cx, cz)
-            result = {"plan": plan, "grid": grid, "con": None}
-            result["blocks"] = read_blocks(con, grid)
-            turned = sorted(k for k, v in grid.items() if v == "turn90")
-            result["look"] = None
-            if turned:
-                cx, cz = turned[0]
-                raw = con.command("execute in %s run lcdev json lcdev look %d 60 %d %d 100 %d vlook"
-                                  % (CITY, cx * 16, cz * 16, cx * 16 + 15, cz * 16 + 15))
-                try:
-                    plans = json.loads(raw).get("data", {}).get("chunkPlans", [])
-                    result["look"] = [p for p in plans if (p["x"], p["z"]) == (cx, cz)]
-                except ValueError:
-                    result["look"] = raw[:200]
-            result["overworld"] = overworld(con)
-            return result
-    finally:
-        try:
-            with Rcon(port=25575, password="lcwiki") as con:
-                con.command("stop")
-        except Exception:
-            pass
-        rig.stopped(proc)
+    with rig.server() as (con, _):
+        n = SQUARE[-1] * 16 + 15
+        con.command("execute in %s run forceload add 0 0 %d %d" % (CITY, n, n))
+        # One chunk past the square on every side, so the edge chunks' neighbours exist.
+        con.command("execute in %s run forceload add -16 -16 %d %d" % (CITY, n + 16, n + 16))
+        con.command("execute in %s run forceload add %d %d %d %d" % (CITY, DEST, DEST, DEST + 31, DEST + 31))
+        rig.await_loaded(con, CITY, DEST, DEST, DEST + 31, DEST + 31)
+        rig.await_loaded(con, CITY, -16, -16, n + 16, n + 16, timeout=300)
+        time.sleep(10)   # the settle queue runs on server ticks after the chunks are full
+        plan = census(con)
+        grid = {}
+        for cx in SQUARE:
+            for cz in SQUARE:
+                grid[(cx, cz)] = which(con, cx, cz)
+        result = {"plan": plan, "grid": grid, "con": None}
+        result["blocks"] = read_blocks(con, grid)
+        turned = sorted(k for k, v in grid.items() if v == "turn90")
+        result["look"] = None
+        if turned:
+            cx, cz = turned[0]
+            raw = con.command("execute in %s run lcdev json lcdev look %d 60 %d %d 100 %d vlook"
+                              % (CITY, cx * 16, cz * 16, cx * 16 + 15, cz * 16 + 15))
+            try:
+                plans = json.loads(raw).get("data", {}).get("chunkPlans", [])
+                result["look"] = [p for p in plans if (p["x"], p["z"]) == (cx, cz)]
+            except ValueError:
+                result["look"] = raw[:200]
+        result["overworld"] = overworld(con)
+        return result
 
 
 def read_blocks(con, grid):
@@ -478,32 +441,7 @@ def read_blocks(con, grid):
 
 # ------------------------------------------------------------------ the rig's own
 
-for live, kept in ((LC_CONFIG, KEPT_LC), (MOD_CONFIG, KEPT_MOD)):
-    if os.path.exists(kept):
-        shutil.rmtree(kept) if os.path.isdir(kept) else os.remove(kept)
-    if os.path.isdir(live):
-        shutil.copytree(live, kept)
-    elif os.path.isfile(live):
-        shutil.copy(live, kept)
-
-
-def restore():
-    for live, kept in ((LC_CONFIG, KEPT_LC), (MOD_CONFIG, KEPT_MOD)):
-        if os.path.isdir(live):
-            shutil.rmtree(live)
-        elif os.path.isfile(live):
-            os.remove(live)
-        if os.path.isdir(kept):
-            shutil.copytree(kept, live)
-            shutil.rmtree(kept)
-        elif os.path.isfile(kept):
-            shutil.copy(kept, live)
-            os.remove(kept)
-    if os.path.isdir(WORLD):
-        shutil.rmtree(WORLD)
-
-
-atexit.register(restore)
+rig.borrow(LC_CONFIG, MOD_CONFIG, scratch=[WORLD])
 rig.install(SERVER, JAR)
 print("jar: %s" % os.path.basename(JAR))
 

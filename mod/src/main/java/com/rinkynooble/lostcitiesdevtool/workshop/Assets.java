@@ -196,7 +196,7 @@ public final class Assets {
      * asset twice under two spellings.
      */
     public static String qualify(String name) {
-        return name.contains(":") ? name : "lostcities:" + name;
+        return com.rinkynooble.lostcitiesdevtool.core.CrossChecks.qualify(name);
     }
 
     /**
