@@ -25,7 +25,8 @@ The Lost City dimension has no city and no highway, and one unit in every 3 by 3
   8. Four weighted turns land on more than one.
      A scattered file's `rotations` and `skins` over a multibuilding: one roll for every chunk.
   9. `connections: keep` on the scattered file places a pane as written, and turned, in
-     the part and in the columns under it.
+     the part and in the columns under it. A tree that grows against a column afterwards
+     still reshapes the panes its leaves touch, which is the game's own.
  10. A part 10 blocks wide turns about the chunk's middle.
  11. A unit with none of the keys stands on the same spot with the same blocks whether
      `variants` is on or off, and so does every unit that no turn gives another footprint.
@@ -33,7 +34,8 @@ The Lost City dimension has no city and no highway, and one unit in every 3 by 3
  16. A multibuilding asked for as `<id>.r270` stands turned 270, its parts with it. One
      whose own file is called `x.r90` stands as written.
  17. A multibuilding beside a highway takes no turn from `rotations`, and where Lost Cities
-     turned it every block of every chunk turns, though only one of its buildings has a key.
+     turned it every block of every chunk turns, h_half's too, where only one of its two
+     buildings has a key.
 
 The overworld has small cities and highways:
 
@@ -70,7 +72,7 @@ LOW, HIGH = 40, 250    # the Lost City dimension ends at 255, and a unit may sta
 DEST = 4000           # where a count copies to, kept loaded
 BOX = 8               # chunks a side of one look
 FIELD = 4             # looks a side over the dimension with no highways
-ROADS = 36            # looks for units beside a highway
+ROADS = 48            # looks for units beside a highway
 
 GLAZED = "minecraft:%s_glazed_terracotta"
 CORNER = GLAZED % "green"      # (0, 0) of a part, facing north as written
@@ -83,6 +85,7 @@ TURNED_COMMAND = "setblock ~ ~ ~1 minecraft:birch_stairs[facing=east,half=bottom
 STAIR = "minecraft:oak_stairs"  # (3, 0), facing north as written
 PANE = "minecraft:glass_pane"
 SIDES = ("north", "east", "south", "west")
+STEP = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
 
 
 def at(q, x, z):
@@ -187,6 +190,9 @@ def write_pack(root):
     put("multibuildings", "m_own.r90", {"dimx": 2, "dimz": 1, "buildings": grid})
     put("multibuildings", "m_road", {"dimx": 2, "dimz": 1, "rotations": [90],
                                      "buildings": [[NS + ":b_west_red"], [NS + ":b_east"]]})
+    # One key in the whole unit, on one of its two buildings.
+    put("multibuildings", "m_half", {"dimx": 2, "dimz": 1,
+                                     "buildings": [[NS + ":b_west_red"], [NS + ":b_east"]]})
     put("buildings", "b_small", building("p_small"))
     put("buildings", "b_left", building("p_left"))
     put("buildings", "b_right", building("p_right"))
@@ -214,9 +220,11 @@ def write_pack(root):
     unit("h_skin", "b_plain", rotatable=True, skins=[RED])
     unit("h_plain", "b_dull", rotatable=True)
     unit("h_pair", "m_road", rotatable=True)
+    unit("h_half", "m_half", rotatable=True)
     near = {"nearhighway": True}
-    world("roads", 3, [("h_both", near), ("h_skin", near), ("h_plain", near), ("h_pair", near),
-                       # Found everywhere, where the three above need a road.
+    world("roads", 3, [("h_both", near), ("h_skin", {**near, "weight": 25}), ("h_plain", near), ("h_pair", near),
+                       ("h_half", near),
+                       # Found everywhere, where those above need a road.
                        ("h_both", {"weight": 3})])
     tags = os.path.join(root, "data", "lostcities_devtool", "tags", "blocks")
     os.makedirs(tags, exist_ok=True)
@@ -311,6 +319,22 @@ class Unit:
                                  % (self.dim, self.column(cell)[0], y, self.column(cell)[1]))
         m = re.search(r'"(.*)"', reply)
         return m.group(1) if m else reply
+
+    def unjoined(self, cell, sides):
+        """The panes of a column not joined to one of `sides` where no leaves stand on it: (y, side)."""
+        x, z = self.column(cell)
+        found, y = [], self.lowest(PANE, cell)
+        while self.block(x, y, z, PANE):
+            for side in sides:
+                dx, dz = STEP[side]
+                if self.block(x, y, z, "%s[%s=false]" % (PANE, side)) \
+                        and not self.block(x + dx, y, z + dz, "#minecraft:leaves"):
+                    found.append((y, side))
+            y += 1
+        return found
+
+    def block(self, x, y, z, block):
+        return "passed" in self.con.command("execute in %s if block %d %d %d %s" % (self.dim, x, y, z, block)).lower()
 
     def turn_of(self, block, cell):
         """Which turns the blocks support: position of `block`, written at `cell`."""
@@ -492,9 +516,13 @@ def cases(field, roads, on):
         expect(u, "a joined pane", u.count(PANE + joined, at(q, 4, 5)), 1 if on else 0)
         under, kept = u.count(PANE, at(q, 6, 0)), u.count(PANE + joined, at(q, 6, 0))
         panes += under
-        if on:
-            expect(u, "joined panes in the column", kept, under)
-        elif under and kept == under:
+        if on and kept != under:
+            # The game reshapes whatever a tree's leaves grow against, after Lost Cities is done.
+            bare = u.unjoined(at(q, 6, 0), ("north", "south"))
+            print("  %r: %d of %d panes in the column lost a side, %d of them not to a tree"
+                  % (u, under - kept, under, len(bare)))
+            expect(u, "panes in the column that lost a side with no leaves there", bare, [])
+        elif not on and under and kept == under:
             fail("%r: Lost Cities kept the column's panes by itself" % u)
     print("  panes in columns: %d" % panes)
     if not panes:
@@ -524,15 +552,16 @@ def cases(field, roads, on):
         stands(u, 0)
     for u in of(roads, "h_both", nearhighway=False):
         stands(u, 1 if on else 0)
-    seen = set()                                                                         # 17
-    for u, other in halves(of(roads, "h_pair"), lambda u: u.q):
-        for one in (u, other):
-            stands(one, u.q, blocks=on)
-            columns(one, u.q, on and one is u, blocks=on)
-        seen.add(u.q)
-    print("  h_pair turns: %s" % sorted(seen))
-    if not seen - {0}:
-        fail("Lost Cities turned no h_pair to face a road, so its turn is untested")
+    for name in ("h_pair", "h_half"):                                                    # 17
+        seen = set()
+        for u, other in halves(of(roads, name), lambda u: u.q):
+            for one in (u, other):
+                stands(one, u.q, blocks=on)
+                columns(one, u.q, on and one is u, blocks=on)
+            seen.add(u.q)
+        print("  %s turns: %s" % (name, sorted(seen)))
+        if not seen - {0}:
+            fail("Lost Cities turned no %s to face a road, so its turn is untested" % name)
     for name in ("h_skin", "h_plain"):                                                   # 13, 14
         seen = set()
         for u in of(roads, name):

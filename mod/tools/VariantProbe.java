@@ -43,10 +43,13 @@ public class VariantProbe {
 
         byte[] get() {
             if (cached) {
+                // Held open a moment, so two readers in it at once is common and not a rare accident.
+                Thread.yield();
                 return value;
             }
             value = "{\n}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
             cached = true;
+            Thread.yield();
             return value;
         }
 
@@ -307,10 +310,21 @@ public class VariantProbe {
         }
         check("12a a holder emptied by its reader does lose files read plainly by two threads", bare > 0, "none lost");
         int kept = 0;
+        java.util.concurrent.atomic.AtomicInteger opens = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
         for (int i = 0; i < 50; i++) {
-            kept += lost(f -> AssetText.read(f::open));
+            kept += lost(f -> {
+                reads.incrementAndGet();
+                return AssetText.read(() -> {
+                    opens.incrementAndGet();
+                    return f.open();
+                });
+            });
         }
         check("12b and loses none read through AssetText", kept == 0, kept + " lost");
+        // The tries alone would save a read that met another, so count them: none is needed.
+        check("12b2 each at its first try, so one is read at a time", opens.get() == reads.get() && opens.get() > 0,
+                opens + " opened for " + reads + " reads");
         int[] opened = {0};
         String third = AssetText.read(() -> {
             if (++opened[0] < 3) {

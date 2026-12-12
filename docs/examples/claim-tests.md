@@ -492,9 +492,9 @@ facing north, each at a cell that tells the four turns apart.
 
 | Listed | Found |
 |---|---|
-| In a world with no highway, 5 placed | All as written |
-| With `nearhighway`, in a world with highways, 6 placed over two structures | Standing at turns 0, 90, 180 and 270. At each, the stair's cell and its facing had turned, and the terracotta's cell had turned while its facing stayed north |
-| With `nearhighway` and no `rotatable`, 4 placed | All as written |
+| In a world with no highway, 10 placed | All as written |
+| With `nearhighway`, in a world with highways, 20 placed over two structures | Standing at turns 0, 90, 180 and 270. At each, the stair's cell and its facing had turned, and the terracotta's cell had turned while its facing stayed north |
+| With `nearhighway` and no `rotatable`, 1 placed | As written |
 
 The same run used `terrainheight: highest`, `terrainfix: repeatslice` and a
 `supportpart`: the columns stood under the turned cell of the support part, their blocks

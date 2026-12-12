@@ -313,6 +313,7 @@ on any multibuilding and any building palette, are on
 | Gap | Effect |
 |---|---|
 | A chunk generated with `settle` and never saved before the server stopped | Loses its queue, so that building is never settled |
+| A tree that grows against a block laid with `keep` | The game reshapes that block after Lost Cities is done: a pane loses its side where the leaves touch it. The rest of the column keeps what was written |
 | A city building's filler skirt and border | Use the unskinned palette |
 | `/lcdev import` | Keeps these keys on a plot's own file only. A multibuilding's chunk buildings lose theirs |
 | The workshop | Shows a building as written: no turned or skinned preview |

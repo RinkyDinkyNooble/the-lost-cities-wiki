@@ -47,7 +47,7 @@ unzip -l build/libs/lostcities_devtool-*.jar
 - [ ] No `mcjty/` entries
 - [ ] `META-INF/mods.toml`, `logo.png`, `LICENSE_lostcities_devtool.txt` present
 - [ ] `lostcities_devtool.mixins.json` and `.refmap.json` present
-- [ ] Size in the expected range, currently around 530 KB
+- [ ] Size in the expected range, currently around 650 KB
 - [ ] `unzip -p build/libs/*.jar META-INF/mods.toml | grep version` shows the new number
 
 ## 4. Test the jar you will ship
@@ -97,6 +97,7 @@ python mod/tools/check-palette-pool.py
 python mod/tools/check-config.py
 python mod/tools/check-variant-keys.py
 python mod/tools/check-variants.py
+python mod/tools/check-scattered-variants.py
 python mod/tools/check-turn-modded.py
 python mod/tools/check-neighbour-leak.py
 python mod/tools/check-import-scattered.py
@@ -109,11 +110,12 @@ The last three are for the NeoForge jars and read their builds in `neoforge/`. T
 `LCRIG_CHECKS=<version>` runs the rest on a NeoForge version, except `check-mixin-targets`,
 whose counterpart is `check-neoforge-sweep`. `check-neoforge-client` opens a game window.
 
-The first 42 are the Forge jar's. Nine need no server and finish in seconds each: `check-rig`,
+The first 43 are the Forge jar's. Nine need no server and finish in seconds each: `check-rig`,
 `check-core`, `check-mixin-targets`, `check-validator`, `check-layout`, `check-tags`,
-`check-licence-text`, `check-profile-order` and `check-variant-keys`. The other 33 boot at least one
+`check-licence-text`, `check-profile-order` and `check-variant-keys`. The other 34 boot at least one
 apiece; most take about thirty seconds, `check-config` takes several minutes
-because it boots ten times, and a few boot two or three times. Run them one at a
+because it boots ten times, `check-scattered-variants` takes about ten over its two
+boots, and a few others boot two or three times. Run them one at a
 time: two servers cannot share the rig.
 
 **Read the exit code, not the tail.** Every one of them exits non-zero on failure,
@@ -198,6 +200,9 @@ and piping through `tail` reports `tail`'s status, which is always 0.
       thrown, and the four cross-file load checks fire on their cases and nowhere else
 - [ ] `check-variants`, rotations, skins, connections, turned multibuildings, city
       skin rules, norepeat and deck, each in both directions over one seed
+- [ ] `check-scattered-variants`, the same keys on scattered units: turns, skins,
+      connections and the columns under a unit, beside a highway and away from one, and
+      with the switch off every unit as Lost Cities has it
 - [ ] `check-turn-modded`, a FastPaintings painting stands whole and faces the turned
       way at every turn (needs FastPaintings and Moonlight in `testrig/downloads`)
 - [ ] `check-neighbour-leak`, `fixNeighbourLeak` keeps fewer chunk plans alive and
@@ -213,9 +218,9 @@ and piping through `tail` reports `tail`'s status, which is always 0.
 mod/description/changelog-<version>.md    what changed, for someone who has it
 ```
 
-**No `release-<version>.md`.** That file existed for a GitHub release body, and
-there are no GitHub releases. The `release-*.md` files from 1.0.1 through 3.0.0 stay
-where they are as a record; nothing new joins them.
+**No `release-<version>.md`.** The GitHub release takes the changelog as its body. The
+`release-*.md` files from 1.0.1 through 3.0.0 stay where they are as a record; nothing
+new joins them.
 
 State what changed. Do not state what any mod loader does anyway: Forge refusing to
 start on a version mismatch is not news to anyone reading a changelog.
@@ -252,10 +257,13 @@ git commit
 git tag v<version>
 ```
 
-The commit and the tag stay local at this point. Publishing is step 8.
+The commit and the tag stay local until the author says to publish, which is step 8.
 
 ## 8. Publish
 
+- [ ] Push `main`, which deploys the wiki, and the tag
+- [ ] GitHub release on the tag: the version as its title, the changelog as its body, the
+      jar attached
 - [ ] CurseForge file upload, changelog from `changelog-<version>.md`
 - [ ] CurseForge: The Lost Cities set as a **required dependency** in the dependency
       field, not only in the description text
