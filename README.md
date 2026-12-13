@@ -34,6 +34,10 @@ the same pack byte for byte, and every plot has to hold the blocks it held. Ever
 command is documented on
 [The DevTool Commands](https://rinkydinkynooble.github.io/the-lost-cities-wiki/tooling/lcdev/).
 
+The Forge file for 7.5 goes further: it places schematics, draws a build, names the blocks
+somebody changed, counts what a pack generated, runs from a script, and turns or reskins
+one building file so a city stops repeating it.
+
 Two optional fixes, both off by default, correct bugs traced here: `belowpart` reading
 the wrong part, and the `full` street shape never being selected.
 

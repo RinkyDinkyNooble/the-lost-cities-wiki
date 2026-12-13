@@ -488,6 +488,98 @@ palette. Those are the two things assembled in memory and written nowhere.
 If the chunk itself cannot be described, because its selection stage is what throws,
 the command says that too. It is the answer to the question.
 
+## Only in the 7.5 file
+
+Added from 3.3.0-7.5 on. The NeoForge builds do not have these yet. The full reference is
+[Building From a Console or a Script](https://rinkydinkynooble.github.io/the-lost-cities-wiki/tooling/scripting/)
+and [Turning, Reskinning and Varying a Building](https://rinkydinkynooble.github.io/the-lost-cities-wiki/tooling/variants/).
+
+### `/lcdev schem place <file>`
+
+Puts a building on the plot underfoot from a Sponge schematic (`.schem`), a structure
+block's `.nbt` or a text building (`.json`). Nothing else has to be installed.
+
+| Question | Answer |
+|---|---|
+| Larger than the plot | Refused, with the row that fits it |
+| Smaller than the plot | Centred. `corner` puts it on the plot's corner |
+| What stood there | Saved as a schematic, then cleared. `keep` pastes over it |
+| A block the game does not have | Refused by name. `missing` places the rest |
+| Stairs, panes, fences | Keep the state the file gave them |
+| Chests, spawners, command blocks | Keep their data. A command block arrives unable to fire |
+
+`/lcdev schem save` writes a plot back out as a schematic.
+
+### `/lcdev look`
+
+Writes a plot, or any box of the world, as pictures and as text.
+
+| File | Shows |
+|---|---|
+| `sheet.png` | The four sides and the top on one image |
+| `plans.png` | A floor plan of every level, taken from under its ceiling |
+| `blocks.json` | Every block as text, with its state and its data |
+
+### `/lcdev diff`
+
+| Command | Compares |
+|---|---|
+| `/lcdev diff` | The plot with how it was last imported or pasted |
+| `/lcdev diff tower.schem` | The plot with a file |
+| `/lcdev diff tower.schem x y z` | Any box of any dimension with a file |
+
+Each cell says what it was, what it is and which properties differ. A door left open or a
+chest somebody looked in is marked as use. `/lcdev export` writes the same list as
+`changes.json` beside the pack, and `/lcdev note <text>` leaves words on a block that
+travel with the build.
+
+### `/lcdev verify`
+
+Reads a square of generated chunks and reports how many chose each building, which
+buildings none chose, a copy of each at every height it came in, and each chunk that
+failed with its reason. On a test pack: 408 city chunks, 327 with a building, and for a
+part with an undefined character 11 failures, each naming the character and the part.
+289 chunks took 5 seconds.
+
+### From a console or a script
+
+| Command | Does |
+|---|---|
+| `/lcdev at building/1x1/0 lcdev schem place tower.schem` | Runs a command on a named plot |
+| `/lcdev json lcdev export mypack` | Answers as one line of JSON |
+| `/lcdev script build.txt` | Runs a file of commands |
+
+`agent/lcdev.py` drives a server from a shell: start it, run commands, install an exported
+pack, restart, and report what generated.
+
+### Turning and reskinning
+
+Keys in a pack's own files. Without the DevTool the pack still loads, with every building
+as written.
+
+| Key | Does |
+|---|---|
+| `rotations` | Each placed copy takes one of the listed turns. Every block turns, modded ones and command blocks too |
+| `skins` | Each copy wears one look: a palette, a block for block map, or both |
+| `connections` | Panes, fences, walls and stairs keep the written shape, or join the building next door |
+| `skinrules` | A city style swaps blocks for chosen buildings, floors or biomes |
+| `selection` | No two side by side buildings the same. Measured: 0 pairs of 83, against 14 of 95 without it |
+
+The first three also apply to scattered buildings. One beside a highway keeps facing the road.
+
+## Where files live
+
+Pack files stay where they already are: the world's `datapacks` folder, a global datapack
+loader, or `kubejs/data`. Everything but the Lost Cities menu fixes runs on the server, so
+a client without the mod can join. The machine that loads a pack with comments, trailing
+commas or `.json5` files does need it: Lost Cities alone cannot read them.
+
+An import shows what the pack's `license.txt` says about reuse, and an export carries it
+into the new pack, one heading per namespace.
+
+Three example datapacks that build the same small city are in
+[docs/examples/json5-test](../docs/examples/json5-test).
+
 ## Building
 
 ```bash
